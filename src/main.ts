@@ -180,6 +180,8 @@ const ROOF_PROBE_TOP = 120;
 const PHYSICS_STEP = 1 / 60; // fixed step: vehicle physics needs it
 const AUTOSAVE_MS = 10_000;
 const HEADLIGHT = { intensity: 40, distance: 38, angle: 0.48, penumbra: 0.55 }; // the vehicle you drive
+/** Shown whenever the vehicle you drive is (nearly) stopped. */
+const DRIVE_KEYS = 'W - Go · S - Brake / reverse · A / D - Turn (or arrow keys) · Space - Stop · F - Get out';
 const HORN_HEARD = 12; // m: pedestrians this close may shout back
 const ENV_STRENGTH = 0.35; // environment (reflection) light; the dome's own colours carry day / night
 const EXPOSURE_DAY = 0.6;
@@ -1388,11 +1390,11 @@ async function main() {
       !free ? null
         : quests.prompt && player.onFoot && !stolen ? quests.prompt
         : sale ? `E - Buy the ${sale.s.name}: ₹${sale.s.price.toLocaleString('en-IN')}`
-        : stolen ? (Math.abs(stolenSpeed) < 3 ? 'F - Get out' : null)
+        : stolen ? (Math.abs(stolenSpeed) < 3 ? DRIVE_KEYS : null)
         : pushing ? 'W/S - Push · A/D - Steer · G - Let go · F - Get in'
         : nearAuto ? (upkeep.fuel <= 0 ? 'F - Get in · G - Push the auto (no petrol)' : 'F - Get in · G - Push')
         : service && !serviceOpen ? `E - ${service.name}`
-        : ride.canExit ? 'F - Get out'
+        : ride.canExit ? DRIVE_KEYS
         : other ? (other.driver ? `F - Steal the ${otherName} (police will come!)` : `F - Get in the ${otherName}`)
         : shelf ? (shelfOpen ? null : `E - ${shelf.name} (basket ${basket.length}/${BASKET_MAX})`)
         : counter ? `${basket.length ? `E - Pay ₹${basketTotal()}${bag.owned ? ' (into the bag)' : ''}` : 'Cashier: pick something from the shelves first'}${bag.owned ? '' : ` · B - Buy a cloth bag ₹${BAG_PRICE}`}`
@@ -1829,7 +1831,7 @@ async function main() {
     if (economy.seized) hud.setMission(MISSION_SEIZED.replace('{cost}', economy.redeemCost.toLocaleString('en-IN')));
     else if (quests.active && !jobs.busy) hud.setMission(quests.mission);
     else if (jobs.phase !== 'off') {
-      hud.setMission(jobs.rides === 0 ? `${jobs.mission}  ·  W/S drive, A/D steer, Space brake` : jobs.mission);
+      hud.setMission(jobs.mission);
     }
     const pp = player.position;
     guideAge += dt;

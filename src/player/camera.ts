@@ -7,8 +7,9 @@ const PITCH_MAX = 1.2;
 const PROBE_RADIUS = 0.25; // sphere swept toward the camera; keeps the near plane out of walls
 const FOLLOW_RATE = 15; // pivot smoothing
 const ZOOM_OUT_RATE = 3; // ease back out after an obstruction clears (zoom-in is instant)
-const AUTO_ALIGN_AFTER = 1.2; // s without mouse input before the driving camera swings behind
-const AUTO_ALIGN_RATE = 2.5;
+const AUTO_ALIGN_AFTER = 0.8; // s without mouse input before the driving camera swings behind
+const AUTO_ALIGN_RATE = 5;
+const LOOK_PIXELS = 3; // driving: less mouse movement per frame than this is a nudge, not looking round
 
 /** Framing per mode: distance behind the target and pivot height above it. */
 const MODES = {
@@ -49,7 +50,7 @@ export class FollowCamera {
   }
 
   rotate(dx: number, dy: number) {
-    if (dx || dy) this.idle = 0;
+    if (Math.abs(dx) + Math.abs(dy) >= (this.mode === 'drive' ? LOOK_PIXELS : 1)) this.idle = 0;
     this.yaw -= dx * MOUSE_SENSITIVITY;
     this.pitch = THREE.MathUtils.clamp(this.pitch + dy * MOUSE_SENSITIVITY, PITCH_MIN, PITCH_MAX);
   }
@@ -58,6 +59,7 @@ export class FollowCamera {
    * target: what to look at. behindYaw (drive mode): heading of the vehicle; the camera
    * swings behind it after a moment without mouse input.
    */
+  private lastBehind: number | undefined;
   private shakeT = 0;
   private shakeAmp = 0;
 
@@ -72,6 +74,11 @@ export class FollowCamera {
     const m = { distance: base.distance * this.size, height: base.height * this.size };
     this.height += (m.height - this.height) * (1 - Math.exp(-4 * dt));
     this.idle += dt;
+    // Looking round while driving: the view still turns with the vehicle, so left stays left.
+    if (behindYaw !== undefined && this.lastBehind !== undefined && this.idle <= AUTO_ALIGN_AFTER) {
+      this.yaw += Math.atan2(Math.sin(behindYaw - this.lastBehind), Math.cos(behindYaw - this.lastBehind));
+    }
+    this.lastBehind = behindYaw;
     if (behindYaw !== undefined && this.idle > AUTO_ALIGN_AFTER) {
       const want = behindYaw + Math.PI; // camera sits opposite the direction of travel
       this.yaw += Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)) * (1 - Math.exp(-AUTO_ALIGN_RATE * dt));

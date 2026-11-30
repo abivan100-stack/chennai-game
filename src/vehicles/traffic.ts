@@ -91,7 +91,7 @@ const GRIP = 0.25; // fraction of the velocity error corrected per step (tyre gr
 
 /** Handling when the player drives a stolen vehicle (arcade). */
 const HANDLING: Record<Kind, { top: number; accel: number; turn: number }> = {
-  auto: { top: 18, accel: 6, turn: 1.9 },
+  auto: { top: 12.4, accel: 2.4, turn: 1.6 }, // x PLAYER_TOP / PLAYER_ACCEL = like your own (60 km/h)
   car: { top: 26, accel: 9, turn: 1.6 },
   bus: { top: 15, accel: 3, turn: 0.8 },
   scooter: { top: 20, accel: 8, turn: 2.4 },

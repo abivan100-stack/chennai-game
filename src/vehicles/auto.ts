@@ -6,19 +6,24 @@ import { GeoBuilder } from '../world/geo';
 import { plateTexture } from './plates';
 
 // ---- Driving feel ---------------------------------------------------------------------------
-/** Test mode for now: a super-fast auto. Set false for the normal ~65 km/h auto. */
-const TURBO = true;
-const MAX_SPEED = TURBO ? 25 : 18; // m/s (turbo = 90 km/h, never more; normal ~65 km/h)
-const MAX_REVERSE = 4;
-const ENGINE_FORCE = TURBO ? 3000 : 1250; // N per rear wheel
-const BRAKE = TURBO ? 22 : 12;
+const MAX_SPEED = 17.6; // m/s (settles just under 60 km/h, like a real auto)
+const MAX_REVERSE = 3;
+const ENGINE_FORCE = 500; // N per rear wheel (the body's linear damping makes it pull less with speed)
+const BRAKE = 16;
+const REVERSE_AFTER = 0.4; // s stopped with S still held before it reverses (so braking just stops)
 const PUSH_SPEED = 1.6; // m/s when pushed by hand (walking pace)
 const PUSH_FORCE = 450; // N per rear wheel, a person leaning into it
 const HANDBRAKE = 30;
-const ROLLING_BRAKE = 0.6; // engine braking when off the throttle
-const STEER_LOW_SPEED = 0.6; // rad, full lock at walking pace
-const STEER_HIGH_SPEED = 0.18; // rad, at top speed (keeps it from flipping)
-const STEER_RATE = 3; // how fast the handlebar turns, rad/s
+const PUSH_BRAKE = 1.8; // let go while pushing by hand
+const ROLLING_BRAKE = 2; // engine braking when off the throttle
+const STEER_LOCK = 0.6; // rad, full lock at walking pace
+/** Faster than walking pace, full steering asks for this sideways pull (m/s2): tight turns slow, gentle ones fast. */
+const TURN_GRIP = 8;
+const STEER_IN = 3; // per second: how fast a held key turns the handlebar (taps = small corrections)
+const STEER_BACK = 6; // ...and how fast it straightens when let go
+/** Turn assist: past half steering the auto eases down towards this speed, so it makes the corner with W held. */
+const TURN_SPEED = 6; // m/s
+const TURN_BRAKE = 12;
 
 // ---- Geometry / physics layout (model space: ground at y = 0, front = +z) -------------------
 const MASS = 380;
@@ -33,6 +38,7 @@ const WHEELS = [
   { x: 0.6, z: -0.8, steer: false, drive: true },
   { x: -0.6, z: -0.8, steer: false, drive: true },
 ];
+const WHEELBASE = WHEELS[0].z - WHEELS[1].z;
 /**
  * Driver's hip position (model space) while seated. Measured against the Mixamo "Driving" pose:
  * hands land 0.23 m above / 0.27 m ahead of the hips (on the handlebar), feet 0.5 m below (on the floor).
@@ -90,7 +96,10 @@ export class AutoRickshaw {
     if (this.sticker) this.sticker.visible = on;
   }
   private readonly tail: THREE.MeshStandardMaterial;
+  /** Handlebar: smoothed input (-1..1) and the wheel angle it gives at this speed (rad). */
+  private steerAmount = 0;
   private steer = 0;
+  private reverseWait = 0;
   private readonly prevPos = new THREE.Vector3();
   private readonly currPos = new THREE.Vector3();
   private readonly prevRot = new THREE.Quaternion();
@@ -180,28 +189,39 @@ export class AutoRickshaw {
   update(dt: number) {
     const v = this.speed;
     const top = MAX_SPEED * this.speedLimit;
-    const t = Math.min(Math.abs(v) / MAX_SPEED, 1);
-    const maxSteer = STEER_LOW_SPEED + (STEER_HIGH_SPEED - STEER_LOW_SPEED) * t;
-    const target = this.steerInput * maxSteer;
-    this.steer += THREE.MathUtils.clamp(target - this.steer, -STEER_RATE * dt, STEER_RATE * dt);
+    const rate = (!this.steerInput || this.steerInput * this.steerAmount < 0 ? STEER_BACK : STEER_IN) * dt;
+    this.steerAmount += THREE.MathUtils.clamp(this.steerInput - this.steerAmount, -rate, rate);
+    this.steer = this.steerAmount * Math.min(STEER_LOCK, Math.atan((WHEELBASE * TURN_GRIP) / Math.max(v * v, 1)));
+    const hard = Math.max(0, Math.abs(this.steerAmount) * 2 - 1); // 0 up to half steering, 1 at full
+    const turnTop = MAX_SPEED + (TURN_SPEED - MAX_SPEED) * hard;
 
     let engine = 0;
     let brake = 0;
     if (this.push) {
       engine = this.throttle * PUSH_FORCE * Math.max(0, 1 - Math.abs(v) / PUSH_SPEED);
-      if (!this.throttle) brake = ROLLING_BRAKE * 3;
+      if (!this.throttle) brake = PUSH_BRAKE;
     } else if (this.throttle > 0) {
       if (top <= 0) brake = ROLLING_BRAKE; // no petrol: the engine won't pull
       else if (v < -0.5) brake = BRAKE;
-      else if (v > top) brake = ROLLING_BRAKE * 2; // hard cap (e.g. off a bridge slope): no faster than top
-      // Full pull until near the top, then it eases off so it settles at top (90 km/h).
-      else engine = ENGINE_FORCE * this.throttle * THREE.MathUtils.clamp((top - v) / (top * 0.2), 0, 1);
+      else if (v > top) brake = ROLLING_BRAKE; // hard cap (e.g. off a bridge slope): no faster than top
+      // Full pull until near the cap, then it eases off so it settles there.
+      else {
+        const cap = Math.min(top, turnTop);
+        engine = ENGINE_FORCE * this.throttle * THREE.MathUtils.clamp((cap - v) / (cap * 0.1), 0, 1);
+      }
     } else if (this.throttle < 0) {
-      if (v > 0.5) brake = BRAKE;
-      else engine = v > -MAX_REVERSE && top > 0 ? -ENGINE_FORCE * 0.6 : 0;
+      if (v > 0.5) {
+        brake = BRAKE;
+        this.reverseWait = REVERSE_AFTER;
+      } else if (this.reverseWait > 0) {
+        brake = BRAKE;
+        this.reverseWait -= dt;
+      } else engine = v > -MAX_REVERSE && top > 0 ? -ENGINE_FORCE * 0.6 : 0;
     } else {
       brake = ROLLING_BRAKE;
     }
+    if (this.throttle >= 0) this.reverseWait = 0;
+    if (!this.push && v > turnTop) brake = Math.max(brake, TURN_BRAKE * Math.min(1, (v - turnTop) / 2));
     WHEELS.forEach((w, i) => {
       if (w.steer) this.vehicle.setWheelSteering(i, this.steer);
       this.vehicle.setWheelEngineForce(i, w.drive ? engine : 0);
