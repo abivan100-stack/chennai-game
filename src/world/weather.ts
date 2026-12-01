@@ -73,6 +73,7 @@ export class Weather {
   private async fetch() {
     try {
       const res = await fetch(URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`); // (a rate-limit body has no .current)
       const j = await res.json();
       const c = j.current;
       this.tempC = c.temperature_2m;
@@ -82,7 +83,8 @@ export class Weather {
       this.liveCloud = (c.cloud_cover ?? 0) / 100;
       console.log(`[weather] ${this.description}, ${this.tempC}°C, rain ${c.precipitation} mm, cloud ${c.cloud_cover}%`);
     } catch {
-      this.description = 'Clear (offline)';
+      // Keep the last good reading (label and rain agree); before any, it's offline and clear.
+      if (this.tempC === null) this.description = 'Clear (offline)';
     }
   }
 
