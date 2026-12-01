@@ -939,7 +939,12 @@ export class Traffic {
     let speed = lv.x * fx + lv.z * fz;
     const { throttle, steer, brake } = v.ctl;
     if (brake) speed *= 1 - Math.min(1, 4 * dt);
-    else if (throttle > 0) speed = speed < -0.3 ? speed + h.accel * 2 * dt : Math.min(h.top * PLAYER_TOP * v.limit * this.slowAt(v.currPos.x, v.currPos.z), speed + h.accel * PLAYER_ACCEL * dt);
+    else if (throttle > 0) {
+      const cap = h.top * PLAYER_TOP * v.limit * this.slowAt(v.currPos.x, v.currPos.z);
+      // Over the cap (tank just ran dry, into flood water): ease down to it. Snapping there in one
+      // step read as a 30 m/s crash: dents, passenger bumps, cargo knocks.
+      speed = speed < -0.3 ? speed + h.accel * 2 * dt : speed > cap ? Math.max(cap, speed - h.accel * 2 * dt) : Math.min(cap, speed + h.accel * PLAYER_ACCEL * dt);
+    }
     else if (throttle < 0) speed = speed > 0.3 ? speed - h.accel * 2 * dt : Math.max(-5, speed - h.accel * 0.7 * dt);
     else speed *= 1 - Math.min(1, 0.8 * dt);
     // Tyres kill most sideways slide each step.
