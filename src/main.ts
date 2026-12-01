@@ -1613,6 +1613,10 @@ async function main() {
 
     // Police: chase, arrest, shoot. Wanted level fades when they lose you.
     const vehicleCollider = stolen ? stolen.collider : !player.onFoot ? auto.collider : null;
+    // In a hotel dining hall (built off the map) you're still at the hotel as far as the police know.
+    const me = insideHall >= 0 ? hotels.doors[insideHall].at : stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
+    // New stars (a crime earlier this frame): the search starts here, before units are dispatched to it.
+    if (wanted.level > lastStars) wanted.seenAt(me.x, me.z);
     const pev = police.update(dt, {
       search: wanted.level > 0 ? { x: wanted.cx, z: wanted.cz } : null,
       player: player.position,
@@ -1625,10 +1629,7 @@ async function main() {
     });
     if (pev.arresting) hud.setPrompt('🚓 Kai-ya thooku! Run, or be arrested');
     // Getting away: out of the search circle (centred where the police last had you) = they give up.
-    // In a hotel dining hall (built off the map) you're still at the hotel as far as the police know.
-    const me = insideHall >= 0 ? hotels.doors[insideHall].at : stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
     const copDist = police.blips().reduce((d, b) => Math.min(d, Math.hypot(b.x - me.x, b.z - me.z)), Infinity);
-    if (wanted.level > lastStars) wanted.seenAt(me.x, me.z); // new stars: the search starts here
     if (wanted.update(dt, me.x, me.z, copDist)) hud.say(POLICE, ESCAPED_LINE);
     lastStars = wanted.level;
     if (pev.officerHit) wanted.report('assaultPolice');
