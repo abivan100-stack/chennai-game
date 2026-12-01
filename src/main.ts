@@ -187,7 +187,10 @@ const ENV_STRENGTH = 0.35; // environment (reflection) light; the dome's own col
 const EXPOSURE_DAY = 0.6;
 const EXPOSURE_NIGHT = 0.85;
 const HIT_REACT_COOLDOWN = 1.5; // s between hit flinches
-const MAX_STEPS = 4; // per frame; beyond this the game slows down instead of spiralling
+const MAX_STEPS = 4;
+/** Ramming a police jeep: you must be doing at least this (m/s), and it counts once per RAM_COOLDOWN s. */
+const RAM_SPEED = 3;
+const RAM_COOLDOWN = 2; // per frame; beyond this the game slows down instead of spiralling
 const HIT_STOP = { punch: 0.05, swing: 0.08, kick: 0.09 }; // seconds the world freezes when a blow lands
 const HIT_STOP_SCALE = 0.05; // how slow the world runs during it
 
@@ -561,6 +564,7 @@ async function main() {
   };
   let lastAutoSpeed = 0;
   let crashCooldown = 0;
+  let ramCooldown = 0;
   let lastStars = 0; // wanted level last frame (new stars re-centre the search circle)
   let lastOwnSpeed = 0;
   let ownFuelWarned = false;
@@ -1461,8 +1465,17 @@ async function main() {
       traffic.afterStep(world, [auto.collider, player.collider, ...police.jeepColliders, ...(stolen ? [stolen.collider] : [])], stolen ? stolen.collider : ride.driving ? auto.collider : null, yoursVel);
       police.afterStep(PHYSICS_STEP);
       // Ramming the police jeep is an attack on the police.
-      const ram = stolen ? stolen.collider : !player.onFoot ? auto.collider : null;
-      if (ram && wanted.level > 0) for (const jc of police.jeepColliders) world.contactPair(ram, jc, () => wanted.report('assaultPolice'));
+      // Contact is reported every step while touching, so once per RAM_COOLDOWN, and only when you
+      // drove into it (a scrape at walking pace, or the jeep nudging you, isn't an attack).
+      ramCooldown -= PHYSICS_STEP;
+      const ram = stolen ? stolen.collider : ride.driving ? auto.collider : null;
+      if (ram && yoursVel && wanted.level > 0 && ramCooldown <= 0 && Math.hypot(yoursVel.x, yoursVel.z) > RAM_SPEED) {
+        for (const jc of police.jeepColliders) world.contactPair(ram, jc, () => {
+          if (ramCooldown > 0) return;
+          ramCooldown = RAM_COOLDOWN;
+          wanted.report('assaultPolice');
+        });
+      }
       player.capture();
       auto.capture();
       // Uncle's auto: petrol burns with distance; a sudden loss of speed is a crash.
