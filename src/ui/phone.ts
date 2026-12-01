@@ -147,6 +147,10 @@ export class Phone {
     const home = h('button', { class: 'phone-home', title: 'Home' });
     home.onclick = () => this.show('home');
     this.el = h('div', { id: 'phone' }, this.status, this.screen, home);
+    // A refresh between mouse down and up would replace the button being clicked (click lost).
+    this.el.addEventListener('pointerdown', () => (this.pressing = true));
+    window.addEventListener('pointerup', () => (this.pressing = false));
+    window.addEventListener('pointercancel', () => (this.pressing = false));
     this.toast = h('div', { id: 'phone-toast' });
     document.body.append(this.el, this.toast);
   }
@@ -174,10 +178,12 @@ export class Phone {
     this.toastTimer = window.setTimeout(() => this.toast.classList.remove('show'), TOAST_MS);
   }
 
+  private pressing = false;
+
   update(now: number) {
     if (!this.isOpen) return;
     if (this.app === 'map') this.tickMap(); // live, every frame
-    if (now - this.last < REFRESH_MS) return;
+    if (now - this.last < REFRESH_MS || this.pressing) return;
     this.last = now;
     // The map app's DOM (chips, results) only changes when you tap something.
     if (this.app === 'map') this.renderStatus();
