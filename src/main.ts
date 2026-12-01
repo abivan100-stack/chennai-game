@@ -1464,8 +1464,9 @@ async function main() {
     if (input.wasPressed('KeyR')) weather.cycleOverride();
     // Traffic stops for the player and the player's auto (and honks at them).
     traffic.update(dt, [
-      { x: auto.group.position.x, z: auto.group.position.z, honk: !player.onFoot, player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z },
-      ...(player.onFoot ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
+      { x: auto.group.position.x, z: auto.group.position.z, honk: ride.phase !== 'onFoot', player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z },
+      // You on foot (eating at a stool counts: 'away' from the controller, but still standing there).
+      ...(!stolen && ride.phase === 'onFoot' ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
     ]);
     accumulator = Math.min(accumulator + dt, PHYSICS_STEP * MAX_STEPS);
     while (accumulator >= PHYSICS_STEP) {
@@ -1618,14 +1619,14 @@ async function main() {
     props.updateLod(dt, camera.position);
     town.updateDetail(dt, camera.position);
     temple.setNight(dayNight.night);
-    const inAuto = !player.onFoot;
+    const inAuto = !!stolen || ride.phase !== 'onFoot'; // in a vehicle (not just 'away' eating a meal)
     markets.update(dt, player.position);
     camera.getWorldDirection(viewDir).setY(0).normalize();
     traffic.recycle(dt, player.position, viewDir, istTime(dayNight.timeMs).hours);
     crowd.update(dt, player.position, stolen ? Math.abs(stolenSpeed) : inAuto ? Math.abs(auto.speed) : player.speed, inAuto, istTime(dayNight.timeMs).hours, viewDir);
 
     // Police: chase, arrest, shoot. Wanted level fades when they lose you.
-    const vehicleCollider = stolen ? stolen.collider : !player.onFoot ? auto.collider : null;
+    const vehicleCollider = stolen ? stolen.collider : ride.phase !== 'onFoot' ? auto.collider : null;
     // In a hotel dining hall (built off the map) you're still at the hotel as far as the police know.
     const me = insideHall >= 0 ? hotels.doors[insideHall].at : stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
     // New stars (a crime earlier this frame): the search starts here, before units are dispatched to it.
@@ -1885,7 +1886,7 @@ async function main() {
     guideAge += dt;
     if (guideAge > 0.25) {
       guideAge = 0;
-      const from = stolen ? stolen.group.position : player.onFoot ? player.position : auto.group.position;
+      const from = stolen ? stolen.group.position : ride.phase === 'onFoot' ? player.position : auto.group.position;
       if (nav && Math.hypot(nav.x - from.x, nav.z - from.z) < ARRIVE_M) {
         phone.notify(`📍 Vandhaachu! ${nav.name}`);
         nav = null;
@@ -1898,7 +1899,7 @@ async function main() {
       if (turn && t) {
         const name = nav ? nav.name : 'kind' in t && t.kind === 'pickup' ? 'Pickup' : 'Drop-off';
         const road = turn.next ? roadName(turn.at, turn.next) : undefined;
-        const mins = Math.max(1, Math.round(navLeft / (player.onFoot ? 1.8 : 9) / 60));
+        const mins = Math.max(1, Math.round(navLeft / (!stolen && ride.phase === 'onFoot' ? 1.8 : 9) / 60));
         navInfo = {
           arrow: turn.kind === 'left' ? '↰' : turn.kind === 'right' ? '↱' : '📍',
           dist: fmtDist(turn.dist),
