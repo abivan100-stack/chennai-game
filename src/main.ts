@@ -1463,7 +1463,7 @@ async function main() {
       const k = free ? input : NO_INPUT;
       traffic.control(stolen, Number(k.isDown('KeyW')) - Number(k.isDown('KeyS')), Number(k.isDown('KeyA')) - Number(k.isDown('KeyD')), k.isDown('Space'));
     }
-    if (input.wasPressed('KeyP')) phone.toggle();
+    if (!bigMap.isOpen && input.wasPressed('KeyP')) phone.toggle(); // (under the full map it would open unseen)
     if (input.wasPressed('KeyR')) weather.cycleOverride();
     // Traffic stops for the player and the player's auto (and honks at them).
     traffic.update(dt, [
@@ -1823,7 +1823,7 @@ async function main() {
       inVehicle: drivingAny,
       vehicleKind: stolen ? soundKind(stolen.kind) : ride.driving ? 'auto' : null,
       speed: drivingAny ? vSpeed : 0,
-      throttle: drivingAny ? Number(input.isDown('KeyW')) - Number(input.isDown('KeyS')) : 0,
+      throttle: drivingAny && free ? Number(input.isDown('KeyW')) - Number(input.isDown('KeyS')) : 0, // W/S pan the full map
       footSpeed: drivingAny || !player.onFoot ? 0 : player.speed,
       nearTemple: Math.max(0, 1 - Math.hypot(player.position.x, player.position.z) / 45),
       nearSea: THREE.MathUtils.clamp(1 - (SEA_X - vPos.x) / 70, 0, 1),
@@ -1836,7 +1836,7 @@ async function main() {
     const isNight = dayNight.night > 0.5;
     if (isNight !== wasNight) lightsOn = isNight;
     wasNight = isNight;
-    if (drivingAny && input.wasPressed('KeyL')) lightsOn = !lightsOn;
+    if (drivingAny && free && input.wasPressed('KeyL')) lightsOn = !lightsOn; // (L is the legend on the full map)
     if (drivingAny && free && input.wasPressed('KeyH')) {
       sound.horn(stolen ? soundKind(stolen.kind) : 'auto');
       let near: (typeof crowd.npcs)[number] | null = null;
