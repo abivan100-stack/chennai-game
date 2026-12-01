@@ -256,10 +256,12 @@ export class TaxiJobs {
 
   /** Driving a stolen vehicle: no orders can be taken (set by main.ts each frame). */
   inStolen = false;
+  /** Kandasamy has the auto (set by main.ts each frame): no rides in it until it's back. */
+  autoSeized = false;
 
-  /** Can this order be taken in the current vehicle? (Two-wheelers: parcels only; never in a stolen one.) */
+  /** Can this order be taken in the current vehicle? (Two-wheelers: parcels only; never in a stolen one or a seized auto.) */
   canTake(o: Order) {
-    if (this.inStolen) return false;
+    if (this.inStolen || (this.autoSeized && this.autoCarrier)) return false;
     return !this.carrier.parcelOnly || o.kind === 'delivery';
   }
 

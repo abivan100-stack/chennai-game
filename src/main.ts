@@ -531,6 +531,7 @@ async function main() {
             label: 'Sawaari edu (take a passenger)', price: 0, note: 'ride from the stand',
             run: () => {
               if (jobs.busy) return PLACE_LINES.standBusy;
+              if (economy.seized && jobs.autoCarrier) return PLACE_LINES.standSeized;
               if (jobs.carrier.parcelOnly) return PLACE_LINES.standBike;
               if (jobs.phase === 'off') jobs.start();
               const o = jobs.addOrderFrom(STAND, false);
@@ -1518,6 +1519,7 @@ async function main() {
     ride.lateUpdate(); // pin the driver's hips after the animation has posed them
     meal.lateUpdate(); // seated hips + hand-to-mouth
     jobs.inStolen = !!stolen && !mine.some((m) => m.veh === stolen);
+    jobs.autoSeized = economy.seized;
     jobs.update(dt, jobs.autoCarrier ? ride.driving : !!stolen && stolen.group === jobs.carrier.group);
     ride.syncPosition();
     if (stolen) {

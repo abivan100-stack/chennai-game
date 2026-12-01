@@ -268,7 +268,7 @@ export class Phone {
       const p = stopPoint(o.from, 'kerb');
       const away = Math.round(Math.hypot(p.x - me.x, p.z - me.z));
       const fits = jobs.canTake(o);
-      const accept = h('button', { class: 'phone-btn' }, jobs.busy ? 'Busy' : fits ? 'Accept' : jobs.inStolen ? 'Not in a stolen vehicle' : 'Needs a car or the auto');
+      const accept = h('button', { class: 'phone-btn' }, jobs.busy ? 'Busy' : fits ? 'Accept' : jobs.inStolen ? 'Not in a stolen vehicle' : jobs.autoSeized && jobs.autoCarrier ? 'Auto seized' : 'Needs a car or the auto');
       if (jobs.busy || !fits) accept.setAttribute('disabled', '');
       accept.onclick = () => {
         if (jobs.accept(o.id)) this.show('map');
