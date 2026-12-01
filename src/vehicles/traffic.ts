@@ -564,8 +564,16 @@ export class Traffic {
       for (const o of this.vehicles) if (o.blocker === veh) o.blocker = null;
     }
     for (const veh of this.ambient) {
-      if (veh.mode !== 'ai' || !veh.driver || veh.off) continue; // stolen / abandoned / off duty: leave it
-      if (Math.hypot(veh.currPos.x - player.x, veh.currPos.z - player.z) < AMBIENT_RECYCLE) continue;
+      const far = Math.hypot(veh.currPos.x - player.x, veh.currPos.z - player.z) >= AMBIENT_RECYCLE;
+      // One you stole and left far behind: a new driver takes it back into the pool (else every
+      // theft shrinks the traffic for the rest of the session).
+      if (far && veh.mode === 'parked' && !veh.driver && !veh.off) {
+        veh.driver = seatDriver(this.driverModels[Math.floor(Math.random() * this.driverModels.length)], veh.group, RIDER_POSE[veh.kind]);
+        veh.mode = 'ai';
+        veh.knocked = 0;
+      }
+      if (veh.mode !== 'ai' || !veh.driver || veh.off) continue; // stolen / just abandoned / off duty: leave it
+      if (!far) continue;
       for (let tries = 0; tries < 10; tries++) {
         const b = this.streetBlocks[Math.floor(Math.random() * this.streetBlocks.length)];
         if (Math.hypot((b.x0 + b.x1) / 2 - player.x, (b.z0 + b.z1) / 2 - player.z) > AMBIENT_RING[1] + 40) continue;
