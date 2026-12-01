@@ -1543,7 +1543,7 @@ async function main() {
     renderer.toneMappingExposure = EXPOSURE_DAY + (EXPOSURE_NIGHT - EXPOSURE_DAY) * dayNight.night; // eyes adjust at night
     // New IST day: settle the moneylender's daily amount.
     const today = istDayNumber(dayNight.timeMs);
-    const settled = economy.tickDay(today);
+    const settled = economy.tickDay(today, story.chapter < 2); // the RC book is yours from Chapter 2: no daily due
     // Rent (Chapter 2 on, until you own a home).
     if (story.chapter >= 2 && homesBought() === 0 && !rent.active) {
       rent.start(today);

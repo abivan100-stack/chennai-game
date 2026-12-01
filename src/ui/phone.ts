@@ -525,8 +525,9 @@ export class Phone {
   /** Kandasamy has the auto: pay the overdue + penalty to get it back. */
   private seizedCard() {
     const { economy } = this.deps;
-    const b = h('button', { class: 'phone-btn' }, `Pay ${rupees(economy.redeemCost)} — get the auto back`);
-    if (economy.cash < economy.redeemCost) b.setAttribute('disabled', '');
+    // Short of money: he hands it back anyway and the rest goes on the kadan.
+    const short = Math.max(0, economy.redeemCost - economy.cash - economy.savings);
+    const b = h('button', { class: 'phone-btn' }, `Pay ${rupees(economy.redeemCost)} — get the auto back${short ? ` (${rupees(short)} on the kadan)` : ''}`);
     b.onclick = () => {
       this.deps.redeem();
       this.render();
