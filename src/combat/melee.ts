@@ -60,6 +60,12 @@ export class Melee {
   /** A wall between two feet positions? (set by the game: a physics ray) */
   blocked: (a: THREE.Vector3, b: THREE.Vector3) => boolean = () => false;
 
+  /** Drop any move in progress or clicked ahead (knocked out, arrested): nothing fires after you wake up. */
+  reset() {
+    this.pending = null;
+    this.queued = null;
+  }
+
   /** Same level and nothing solid in between: fists, feet and the lathi can reach them. */
   private reachable(p: THREE.Vector3) {
     const me = this.feet.copy(this.player.position);

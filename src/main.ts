@@ -1059,6 +1059,7 @@ async function main() {
   if (economy.seized) seizeAuto(); // loaded a save where it had been taken
   /** Arrested or shot down: fine, then released outside the station. */
   const knockOut = (cause: 'busted' | 'shot' | 'starved' | 'sleep') => {
+    melee.reset(); // a punch clicked just before going down must not land after release
     const fine = cause === 'busted' ? 500 * Math.max(1, wanted.level) : 300;
     const { owed } = economy.charge(fine); // short of cash: Kandasamy pays the rest and adds it to the kadan
     showMoney();
