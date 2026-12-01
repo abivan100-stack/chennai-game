@@ -6,6 +6,8 @@ const PITCH_MIN = -0.35;
 const PITCH_MAX = 1.2;
 const PROBE_RADIUS = 0.25; // sphere swept toward the camera; keeps the near plane out of walls
 const FOLLOW_RATE = 15; // pivot smoothing
+/** The target jumped this far in one frame (a teleport: hospital, station, hotel hall, lighthouse): cut, don't sweep. */
+const SNAP_DIST = 15;
 const ZOOM_OUT_RATE = 3; // ease back out after an obstruction clears (zoom-in is instant)
 const AUTO_ALIGN_AFTER = 0.8; // s without mouse input before the driving camera swings behind
 const AUTO_ALIGN_RATE = 5;
@@ -86,7 +88,7 @@ export class FollowCamera {
     }
 
     this.goal.set(target.x, target.y + this.height, target.z);
-    if (this.first) this.pivot.copy(this.goal);
+    if (this.first || this.pivot.distanceToSquared(this.goal) > SNAP_DIST * SNAP_DIST) this.pivot.copy(this.goal);
     this.pivot.lerp(this.goal, 1 - Math.exp(-FOLLOW_RATE * dt));
     this.first = false;
 
