@@ -1586,7 +1586,7 @@ async function main() {
     }
     town.setNight(dayNight.night);
     props.setNight(dayNight.night);
-    if ((lampPatchT -= dt) < 0) { lampPatchT = 3; patchLampLight(scene); } // vehicles / people added since
+    if ((lampPatchT -= dt) < 0) { lampPatchT = 3; patchLampLight(scene, true); } // vehicles / people added since (drawn ones)
     props.updateLod(dt, camera.position);
     town.updateDetail(dt, camera.position);
     temple.setNight(dayNight.night);
