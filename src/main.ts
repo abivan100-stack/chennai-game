@@ -1649,7 +1649,7 @@ async function main() {
     if (wanted.update(dt, me.x, me.z, copDist)) hud.say(POLICE, ESCAPED_LINE);
     lastStars = wanted.level;
     if (pev.officerHit) wanted.report('assaultPolice');
-    if (stolen && wanted.level === 1) {
+    if (stolen && !ownedNow() && wanted.level === 1) { // your own bike / car isn't 'keeping a stolen vehicle'
       stolenFor += dt;
       if (stolenFor > KEEP_STOLEN_SECONDS) {
         wanted.report('keepStolen');
