@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Animator } from '../characters/animator';
+import { skipWhenHidden } from '../core/hidden';
 import { pair, pairAt, poseRider, type RiderPose } from '../characters/rider';
 import type { CharacterAsset, NpcModelId } from '../characters/catalog';
 import { RIVER, block, blocks, SETBACK } from '../world/layout';
@@ -527,6 +528,7 @@ export class Traffic {
       collider, target: sp.speed, knocked: 0, id: this.vehicles.length, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
       prevPos: this.pos.clone(), currPos: this.pos.clone(), prevRot: rot.clone(), currRot: rot.clone(),
     };
+    skipWhenHidden(group); // hidden: skip its parts' (and driver's bones') matrices
     this.vehicles.push(veh);
     return veh;
   }
@@ -826,12 +828,10 @@ export class Traffic {
       if (eye) {
         const d = veh.group.position.distanceTo(eye);
         veh.group.visible = (!veh.off && d < DRAW_DIST && this.rank[i] < MAX_DRAWN) || veh.mode === 'player';
-        veh.group.matrixWorldAutoUpdate = veh.group.visible; // hidden: skip its parts' (and driver's bones') matrices
         const near = d < DETAIL_DIST || veh.mode === 'player';
         for (const w of veh.wheels) w.visible = near;
         if (veh.driver) {
           veh.driver.visible = near;
-          veh.driver.matrixWorldAutoUpdate = near;
         }
       }
       const lv = veh.body.linvel();
@@ -998,6 +998,7 @@ const DRIVER_LINES = ['Dei! En vandi! Thirudan, thirudan!', 'Aiyo! Police-a koop
 function seatDriver(asset: CharacterAsset, parent: THREE.Group, pose: RiderPose) {
   const body = cloneSkinned(asset.scene);
   const root = new THREE.Group();
+  skipWhenHidden(root);
   root.add(body);
   root.scale.setScalar(0.95);
   parent.add(root);

@@ -416,7 +416,6 @@ export class Crowd {
       if (show && npc.staysPut) show = d < POSED_DRAW_RADIUS && posed++ < MAX_POSED_DRAWN;
       else if (show) show = walkers++ < MAX_DRAWN;
       npc.root.visible = show;
-      npc.root.matrixWorldAutoUpdate = npc.root.visible; // hidden: skip their bone matrices too
       npc.setShadow(rank < MAX_SHADOWS);
     });
   }

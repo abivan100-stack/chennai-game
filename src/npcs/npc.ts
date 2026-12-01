@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Animator } from '../characters/animator';
+import { skipWhenHidden } from '../core/hidden';
 import { biteCurve, reachCCD } from '../characters/ik';
 import { CHARACTER_HEIGHT, type CharacterAsset } from '../characters/catalog';
 import { GREETINGS, nextLine } from './dialogue';
@@ -101,6 +102,7 @@ export class Npc {
     this.root.add(body);
     this.root.scale.set(scale * build, scale, scale * build);
     this.root.position.copy(opts.position);
+    skipWhenHidden(this.root);
     scene.add(this.root);
 
     this.path = opts.path;
