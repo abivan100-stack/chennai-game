@@ -147,6 +147,10 @@ export class Phone {
     const home = h('button', { class: 'phone-home', title: 'Home' });
     home.onclick = () => this.show('home');
     this.el = h('div', { id: 'phone' }, this.status, this.screen, home);
+    // A refresh between mouse down and up would replace the button being clicked (click lost).
+    this.el.addEventListener('pointerdown', () => (this.pressing = true));
+    window.addEventListener('pointerup', () => (this.pressing = false));
+    window.addEventListener('pointercancel', () => (this.pressing = false));
     this.toast = h('div', { id: 'phone-toast' });
     document.body.append(this.el, this.toast);
   }
@@ -174,10 +178,12 @@ export class Phone {
     this.toastTimer = window.setTimeout(() => this.toast.classList.remove('show'), TOAST_MS);
   }
 
+  private pressing = false;
+
   update(now: number) {
     if (!this.isOpen) return;
     if (this.app === 'map') this.tickMap(); // live, every frame
-    if (now - this.last < REFRESH_MS) return;
+    if (now - this.last < REFRESH_MS || this.pressing) return;
     this.last = now;
     // The map app's DOM (chips, results) only changes when you tap something.
     if (this.app === 'map') this.renderStatus();
@@ -268,7 +274,7 @@ export class Phone {
       const p = stopPoint(o.from, 'kerb');
       const away = Math.round(Math.hypot(p.x - me.x, p.z - me.z));
       const fits = jobs.canTake(o);
-      const accept = h('button', { class: 'phone-btn' }, jobs.busy ? 'Busy' : fits ? 'Accept' : jobs.inStolen ? 'Not in a stolen vehicle' : 'Needs a car or the auto');
+      const accept = h('button', { class: 'phone-btn' }, jobs.busy ? 'Busy' : fits ? 'Accept' : jobs.inStolen ? 'Not in a stolen vehicle' : jobs.autoSeized && jobs.autoCarrier ? 'Auto seized' : 'Needs a car or the auto');
       if (jobs.busy || !fits) accept.setAttribute('disabled', '');
       accept.onclick = () => {
         if (jobs.accept(o.id)) this.show('map');
@@ -525,8 +531,9 @@ export class Phone {
   /** Kandasamy has the auto: pay the overdue + penalty to get it back. */
   private seizedCard() {
     const { economy } = this.deps;
-    const b = h('button', { class: 'phone-btn' }, `Pay ${rupees(economy.redeemCost)} — get the auto back`);
-    if (economy.cash < economy.redeemCost) b.setAttribute('disabled', '');
+    // Short of money: he hands it back anyway and the rest goes on the kadan.
+    const short = Math.max(0, economy.redeemCost - economy.cash - economy.savings);
+    const b = h('button', { class: 'phone-btn' }, `Pay ${rupees(economy.redeemCost)} — get the auto back${short ? ` (${rupees(short)} on the kadan)` : ''}`);
     b.onclick = () => {
       this.deps.redeem();
       this.render();

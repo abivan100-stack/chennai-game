@@ -79,7 +79,7 @@ import { createFlood } from './world/flood';
 import { MISSION_SEIZED, MSG_REDEEMED, MSG_SEIZED, MSG_SIGNAL_JUMP, RAIN_SURCHARGE, SIGNAL_FINE, TRAFFIC_POLICE } from './missions/data';
 import { Weather } from './world/weather';
 import { Traffic } from './vehicles/traffic';
-import { istTime } from './world/solar';
+import { istDayNumber, istTime, migrateDay } from './world/solar';
 import { nextTurn, route, routeLength, type Pt } from './missions/route';
 import { Police } from './combat/police';
 import { Melee, type Target } from './combat/melee';
@@ -141,7 +141,7 @@ const FLEET_LINES = {
 };
 /** House owner's messages about the rent (Chapter 2). */
 /** m/s lost in one frame while driving that counts as a crash for fragile cargo. */
-const JOLT_DROP = 4;
+const JOLT_DROP = 4; // m/s lost in one physics step = a hard knock for fragile cargo
 const LANDLORD = 'Rajeswari amma (veetu owner)';
 const RENT_LINES = {
   start: 'Thambi, kadan mudinjudhu-nu kelvi patten, santhosham! Ini veedu vaadagai ₹{rent} vaaram vaaram kattanum. (Phone > Wallet)',
@@ -180,12 +180,17 @@ const ROOF_PROBE_TOP = 120;
 const PHYSICS_STEP = 1 / 60; // fixed step: vehicle physics needs it
 const AUTOSAVE_MS = 10_000;
 const HEADLIGHT = { intensity: 40, distance: 38, angle: 0.48, penumbra: 0.55 }; // the vehicle you drive
+/** Shown whenever the vehicle you drive is (nearly) stopped. */
+const DRIVE_KEYS = 'W - Go · S - Brake / reverse · A / D - Turn (or arrow keys) · Space - Stop · F - Get out';
 const HORN_HEARD = 12; // m: pedestrians this close may shout back
 const ENV_STRENGTH = 0.35; // environment (reflection) light; the dome's own colours carry day / night
 const EXPOSURE_DAY = 0.6;
 const EXPOSURE_NIGHT = 0.85;
 const HIT_REACT_COOLDOWN = 1.5; // s between hit flinches
-const MAX_STEPS = 4; // per frame; beyond this the game slows down instead of spiralling
+const MAX_STEPS = 4;
+/** Ramming a police jeep: you must be doing at least this (m/s), and it counts once per RAM_COOLDOWN s. */
+const RAM_SPEED = 3;
+const RAM_COOLDOWN = 2; // per frame; beyond this the game slows down instead of spiralling
 const HIT_STOP = { punch: 0.05, swing: 0.08, kick: 0.09 }; // seconds the world freezes when a blow lands
 const HIT_STOP_SCALE = 0.05; // how slow the world runs during it
 
@@ -345,7 +350,24 @@ async function main() {
   if (offRoad) autoSpot.set(25 - 4.2, 0, -4);
   const auto = new AutoRickshaw(scene, world, autoSpot, saved && !offRoad ? saved.auto.heading : Math.PI);
   const ride = new Ride(player, auto);
+  // Room for a standing person at these feet (getting out of a vehicle), ignoring that vehicle.
+  const EXIT_PROBE = new RAPIER.Capsule(0.45, 0.3);
+  const NO_TURN = { x: 0, y: 0, z: 0, w: 1 };
+  const roomAt = (feet: THREE.Vector3, vehicle: RAPIER.RigidBody) =>
+    !world.intersectionWithShape({ x: feet.x, y: feet.y + 1.0, z: feet.z }, NO_TURN, EXIT_PROBE, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, vehicle);
+  ride.isClear = (feet) => roomAt(feet, auto.body);
   const melee = new Melee(player);
+  // A wall (or any static / dynamic solid; people are kinematic) between you and who you swing at.
+  const meleeRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+  melee.blocked = (a, b) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.3) return false;
+    meleeRay.origin = { x: a.x, y: a.y + 1.2, z: a.z }; // chest height: over kerbs and stools
+    meleeRay.dir = { x: dx / len, y: 0, z: dz / len };
+    return world.castRay(meleeRay, len, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS) !== null;
+  };
   let health = 100;
   // Homes you own: the rented one (0) from the start; bought ones from the save.
   const owned = new Set<number>(saved?.homes ?? [0]);
@@ -355,10 +377,12 @@ async function main() {
   const storyDone: string[] = [...(saved?.story?.done ?? [])];
   let storyRideIn = 45; // s before the next story ride shows up on the phone
   const rent = new Rent();
-  if (saved?.rent) rent.restore(saved.rent);
+  // Older saves count days by day-of-year (wraps at New Year): convert them to istDayNumber.
+  const dayFix = (d: number) => (saved ? migrateDay(d, saved.gameMs) : d);
+  if (saved?.rent) rent.restore({ ...saved.rent, dueDay: saved.rent.active ? dayFix(saved.rent.dueDay) : saved.rent.dueDay });
   const homesBought = () => [...owned].filter((i) => i !== 0).length;
   const fleet = new Fleet();
-  if (saved?.fleet) fleet.restore(saved.fleet);
+  if (saved?.fleet) fleet.restore({ ...saved.fleet, seen: saved.fleet.seen === null ? null : dayFix(saved.fleet.seen) });
   /** Your hired drivers' vehicles drive round town in the company colour. */
   const showFleet = () => traffic.setFleet(fleet.autos.filter((a) => a.driver).map((a) => (a.kind === 'cab' ? 'taxi' : a.kind === 'van' ? 'van' : 'auto')));
   showFleet();
@@ -374,7 +398,7 @@ async function main() {
   if (rent.evicted) owned.delete(0); // locked out of the rented house until the rent is paid
   homes.homes.forEach((h, i) => h.setOwned(owned.has(i)));
   if (saved) {
-    economy.restore({ ...saved.economy, seized: saved.economy.seized ?? false, savings: saved.economy.savings ?? 0 }); // older saves lack these
+    economy.restore({ ...saved.economy, day: saved.economy.day === null ? null : dayFix(saved.economy.day), seized: saved.economy.seized ?? false, savings: saved.economy.savings ?? 0 }); // older saves lack these
     energy.value = saved.energy;
     sleep.awake = saved.awake ?? 0;
     health = saved.health;
@@ -521,6 +545,7 @@ async function main() {
             label: 'Sawaari edu (take a passenger)', price: 0, note: 'ride from the stand',
             run: () => {
               if (jobs.busy) return PLACE_LINES.standBusy;
+              if (economy.seized && jobs.autoCarrier) return PLACE_LINES.standSeized;
               if (jobs.carrier.parcelOnly) return PLACE_LINES.standBike;
               if (jobs.phase === 'off') jobs.start();
               const o = jobs.addOrderFrom(STAND, false);
@@ -550,6 +575,8 @@ async function main() {
   };
   let lastAutoSpeed = 0;
   let crashCooldown = 0;
+  let ramCooldown = 0;
+  const pushers: RAPIER.Collider[] = [];
   let lastStars = 0; // wanted level last frame (new stars re-centre the search circle)
   let lastOwnSpeed = 0;
   let ownFuelWarned = false;
@@ -614,7 +641,8 @@ async function main() {
   type Officer = ReturnType<typeof police.officersOut>[number];
   /** Everyone the player can hit: pedestrians and officers on foot (built only mid-attack). */
   const meleeTargets = (): Target<Npc | Officer>[] => [
-    ...crowd.npcs.map((npc) => ({ p: npc.root.position, ref: npc })),
+    // Only people who are actually there (off-hours ones keep their spot, hidden).
+    ...crowd.npcs.filter((npc) => npc.root.visible).map((npc) => ({ p: npc.root.position, ref: npc })),
     ...police.officersOut().map((o) => ({ p: o.root.position, ref: o })),
   ];
   let hitStop = 0;
@@ -640,7 +668,11 @@ async function main() {
     town: townMap,
     police: () => police.blips(),
     clock: () => dayNight.clockLabel,
-    player: () => ({ x: player.position.x, z: player.position.z, yaw: ride.driving ? auto.heading : player.mesh.rotation.y }),
+    // Same as the minimap: in a dining hall you're shown at the hotel; in a traffic vehicle, its heading.
+    player: () => {
+      const at = insideHall >= 0 ? hotels.doors[insideHall].at : stolen ? stolen.group.position : player.position;
+      return { x: at.x, z: at.z, yaw: ride.driving ? auto.heading : stolen ? traffic.headingOf(stolen) : player.mesh.rotation.y };
+    },
     auto: () => jobs.carrier.group.position as THREE.Vector3,
     guide: () => guide,
     view: () => cam.yaw,
@@ -651,7 +683,7 @@ async function main() {
     newGame: () => newGame(),
     redeem: () => redeemAuto(),
     story: () => ({ chapter: story.chapter, state: storyState() }),
-    rent: () => ({ active: rent.active, owed: rent.owed, evicted: rent.evicted, weekly: RENT, daysLeft: Math.max(0, rent.dueDay - Math.floor(istTime(dayNight.timeMs).day)) }),
+    rent: () => ({ active: rent.active, owed: rent.owed, evicted: rent.evicted, weekly: RENT, daysLeft: Math.max(0, rent.dueDay - istDayNumber(dayNight.timeMs)) }),
     garage: () => ({
       list: mine.map((m) => ({
         name: DEALER_STOCK.find((s) => s.id === m.stock)?.name ?? m.veh.kind,
@@ -870,6 +902,7 @@ async function main() {
   quests.onSay = (name, line) => hud.say(name, line);
   const heroFeet = new THREE.Vector3();
   let lastVSpeed = 0;
+  let joltPending = false; // a hard knock in one of this frame's physics steps
   /** What the quest runner needs to know about the player this frame. */
   const questCtx = (jolt = false) => ({
     hero: heroFeet.copy(player.position).setY(player.position.y - CAPSULE_LIFT),
@@ -988,7 +1021,16 @@ async function main() {
     if (!stolen) return;
     sound.door();
     const side = new THREE.Vector3(1, 0, 0).applyQuaternion(stolen.group.quaternion);
-    const out = stolen.group.position.clone().addScaledVector(side, SPEC[stolen.kind].width / 2 + 0.8);
+    const gap = SPEC[stolen.kind].width / 2 + 0.8;
+    let out = stolen.group.position.clone().addScaledVector(side, gap);
+    // Right side blocked (wall, parked car)? Get out on the left.
+    if (!roomAt(out, stolen.body)) {
+      const left = stolen.group.position.clone().addScaledVector(side, -gap);
+      if (roomAt(left, stolen.body)) {
+        out = left;
+        side.negate();
+      }
+    }
     out.y += 0.2;
     traffic.release(stolen);
     player.attachModel();
@@ -1023,6 +1065,7 @@ async function main() {
   if (economy.seized) seizeAuto(); // loaded a save where it had been taken
   /** Arrested or shot down: fine, then released outside the station. */
   const knockOut = (cause: 'busted' | 'shot' | 'starved' | 'sleep') => {
+    melee.reset(); // a punch clicked just before going down must not land after release
     const fine = cause === 'busted' ? 500 * Math.max(1, wanted.level) : 300;
     const { owed } = economy.charge(fine); // short of cash: Kandasamy pays the rest and adds it to the kadan
     showMoney();
@@ -1078,6 +1121,14 @@ async function main() {
       // Load back up standing beside the vehicle you were in.
       const side = new THREE.Vector3(1, 0, 0).applyQuaternion(inVehicle.group.quaternion);
       p = inVehicle.group.position.clone().addScaledVector(side, 2.2);
+      // That side against a wall or a parked car: the other side (as when getting out).
+      if (!roomAt(p, inVehicle.body)) {
+        const left = inVehicle.group.position.clone().addScaledVector(side, -2.2);
+        if (roomAt(left, inVehicle.body)) {
+          p = left;
+          side.negate();
+        }
+      }
       p.y = CAPSULE_LIFT + 0.3;
       yaw = Math.atan2(side.x, side.z);
     }
@@ -1333,8 +1384,10 @@ async function main() {
     if (free && input.wasPressed('KeyF')) {
       if (stolen) {
         if (Math.abs(stolenSpeed) < 3) leaveVehicle();
-      } else if (nearAuto) ride.enter();
-      else if (ride.canExit) ride.exit();
+      } else if (nearAuto) {
+        if (pushing) stopPush(); // let go first: stopping later would wipe the ride's walk to the door
+        ride.enter();
+      } else if (ride.canExit) ride.exit();
       else if (other) takeVehicle(other);
     }
     // Pushing uncle's auto (empty tank): G beside it; W/S push / pull, A/D steer, G to let go.
@@ -1388,11 +1441,11 @@ async function main() {
       !free ? null
         : quests.prompt && player.onFoot && !stolen ? quests.prompt
         : sale ? `E - Buy the ${sale.s.name}: ₹${sale.s.price.toLocaleString('en-IN')}`
-        : stolen ? (Math.abs(stolenSpeed) < 3 ? 'F - Get out' : null)
+        : stolen ? (Math.abs(stolenSpeed) < 3 ? DRIVE_KEYS : null)
         : pushing ? 'W/S - Push · A/D - Steer · G - Let go · F - Get in'
         : nearAuto ? (upkeep.fuel <= 0 ? 'F - Get in · G - Push the auto (no petrol)' : 'F - Get in · G - Push')
         : service && !serviceOpen ? `E - ${service.name}`
-        : ride.canExit ? 'F - Get out'
+        : ride.canExit ? DRIVE_KEYS
         : other ? (other.driver ? `F - Steal the ${otherName} (police will come!)` : `F - Get in the ${otherName}`)
         : shelf ? (shelfOpen ? null : `E - ${shelf.name} (basket ${basket.length}/${BASKET_MAX})`)
         : counter ? `${basket.length ? `E - Pay ₹${basketTotal()}${bag.owned ? ' (into the bag)' : ''}` : 'Cashier: pick something from the shelves first'}${bag.owned ? '' : ` · B - Buy a cloth bag ₹${BAG_PRICE}`}`
@@ -1423,12 +1476,14 @@ async function main() {
       const k = free ? input : NO_INPUT;
       traffic.control(stolen, Number(k.isDown('KeyW')) - Number(k.isDown('KeyS')), Number(k.isDown('KeyA')) - Number(k.isDown('KeyD')), k.isDown('Space'));
     }
-    if (input.wasPressed('KeyP')) phone.toggle();
+    if (!bigMap.isOpen && input.wasPressed('KeyP')) phone.toggle(); // (under the full map it would open unseen)
     if (input.wasPressed('KeyR')) weather.cycleOverride();
     // Traffic stops for the player and the player's auto (and honks at them).
     traffic.update(dt, [
-      { x: auto.group.position.x, z: auto.group.position.z, honk: !player.onFoot, player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z },
-      ...(player.onFoot ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
+      // (Not while Kandasamy has it: hidden and without a body, traffic would stop for empty road.)
+      ...(auto.body.isEnabled() ? [{ x: auto.group.position.x, z: auto.group.position.z, honk: ride.phase !== 'onFoot', player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z }] : []),
+      // You on foot (eating at a stool counts: 'away' from the controller, but still standing there).
+      ...(!stolen && ride.phase === 'onFoot' ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
     ]);
     accumulator = Math.min(accumulator + dt, PHYSICS_STEP * MAX_STEPS);
     while (accumulator >= PHYSICS_STEP) {
@@ -1438,11 +1493,24 @@ async function main() {
       police.step();
       const yoursVel = stolen ? stolen.body.linvel() : ride.driving ? auto.body.linvel() : null; // before the bounce
       world.step();
-      traffic.afterStep(world, [auto.collider, player.collider, ...police.jeepColliders, ...(stolen ? [stolen.collider] : [])], stolen ? stolen.collider : ride.driving ? auto.collider : null, yoursVel);
+      // What shoves traffic about (reused array: this runs every physics step).
+      pushers.length = 0;
+      pushers.push(auto.collider, player.collider, ...police.jeepColliders);
+      if (stolen) pushers.push(stolen.collider);
+      traffic.afterStep(world, pushers, stolen ? stolen.collider : ride.driving ? auto.collider : null, yoursVel);
       police.afterStep(PHYSICS_STEP);
       // Ramming the police jeep is an attack on the police.
-      const ram = stolen ? stolen.collider : !player.onFoot ? auto.collider : null;
-      if (ram && wanted.level > 0) for (const jc of police.jeepColliders) world.contactPair(ram, jc, () => wanted.report('assaultPolice'));
+      // Contact is reported every step while touching, so once per RAM_COOLDOWN, and only when you
+      // drove into it (a scrape at walking pace, or the jeep nudging you, isn't an attack).
+      ramCooldown -= PHYSICS_STEP;
+      const ram = stolen ? stolen.collider : ride.driving ? auto.collider : null;
+      if (ram && yoursVel && wanted.level > 0 && ramCooldown <= 0 && Math.hypot(yoursVel.x, yoursVel.z) > RAM_SPEED) {
+        for (const jc of police.jeepColliders) world.contactPair(ram, jc, () => {
+          if (ramCooldown > 0) return;
+          ramCooldown = RAM_COOLDOWN;
+          wanted.report('assaultPolice');
+        });
+      }
       player.capture();
       auto.capture();
       // Uncle's auto: petrol burns with distance; a sudden loss of speed is a crash.
@@ -1458,6 +1526,12 @@ async function main() {
         }
       }
       lastAutoSpeed = autoSpeed;
+      // Bumps (passengers) and knocks (fragile cargo) are judged per fixed physics step: per
+      // rendered frame, a slow laptop's long frames added up normal braking into a 'bump'.
+      const vs = stolen ? Math.abs(traffic.speedOf(stolen)) : ride.driving ? autoSpeed : 0;
+      if ((stolen || ride.driving) && lastVSpeed - vs > JOLT_DROP) joltPending = true;
+      lastVSpeed = vs;
+      jobs.step();
       // Your own other vehicles: petrol by distance, dents from sudden stops.
       const own = ownedNow();
       if (own) {
@@ -1499,6 +1573,7 @@ async function main() {
     ride.lateUpdate(); // pin the driver's hips after the animation has posed them
     meal.lateUpdate(); // seated hips + hand-to-mouth
     jobs.inStolen = !!stolen && !mine.some((m) => m.veh === stolen);
+    jobs.autoSeized = economy.seized;
     jobs.update(dt, jobs.autoCarrier ? ride.driving : !!stolen && stolen.group === jobs.carrier.group);
     ride.syncPosition();
     if (stolen) {
@@ -1519,12 +1594,12 @@ async function main() {
     dayNight.cloud = weather.cloud;
     ground.setWet(weather.rain);
     ground.update(dt);
-    dayNight.update(dt, input.isDown('KeyT'), player.position);
+    dayNight.update(dt, import.meta.env.DEV && input.isDown('KeyT'), player.position); // T = fast-forward, dev only (players could farm daily income)
     scene.environment = envBaker.update(dt, dayNight.skyState); // the dome itself darkens at night
     renderer.toneMappingExposure = EXPOSURE_DAY + (EXPOSURE_NIGHT - EXPOSURE_DAY) * dayNight.night; // eyes adjust at night
     // New IST day: settle the moneylender's daily amount.
-    const today = Math.floor(istTime(dayNight.timeMs).day);
-    const settled = economy.tickDay(today);
+    const today = istDayNumber(dayNight.timeMs);
+    const settled = economy.tickDay(today, story.chapter < 2); // the RC book is yours from Chapter 2: no daily due
     // Rent (Chapter 2 on, until you own a home).
     if (story.chapter >= 2 && homesBought() === 0 && !rent.active) {
       rent.start(today);
@@ -1567,18 +1642,22 @@ async function main() {
     }
     town.setNight(dayNight.night);
     props.setNight(dayNight.night);
-    if ((lampPatchT -= dt) < 0) { lampPatchT = 3; patchLampLight(scene); } // vehicles / people added since
+    if ((lampPatchT -= dt) < 0) { lampPatchT = 3; patchLampLight(scene, true); } // vehicles / people added since (drawn ones)
     props.updateLod(dt, camera.position);
     town.updateDetail(dt, camera.position);
     temple.setNight(dayNight.night);
-    const inAuto = !player.onFoot;
+    const inAuto = !!stolen || ride.phase !== 'onFoot'; // in a vehicle (not just 'away' eating a meal)
     markets.update(dt, player.position);
     camera.getWorldDirection(viewDir).setY(0).normalize();
     traffic.recycle(dt, player.position, viewDir, istTime(dayNight.timeMs).hours);
     crowd.update(dt, player.position, stolen ? Math.abs(stolenSpeed) : inAuto ? Math.abs(auto.speed) : player.speed, inAuto, istTime(dayNight.timeMs).hours, viewDir);
 
     // Police: chase, arrest, shoot. Wanted level fades when they lose you.
-    const vehicleCollider = stolen ? stolen.collider : !player.onFoot ? auto.collider : null;
+    const vehicleCollider = stolen ? stolen.collider : ride.phase !== 'onFoot' ? auto.collider : null;
+    // In a hotel dining hall (built off the map) you're still at the hotel as far as the police know.
+    const me = insideHall >= 0 ? hotels.doors[insideHall].at : stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
+    // New stars (a crime earlier this frame): the search starts here, before units are dispatched to it.
+    if (wanted.level > lastStars) wanted.seenAt(me.x, me.z);
     const pev = police.update(dt, {
       search: wanted.level > 0 ? { x: wanted.cx, z: wanted.cz } : null,
       player: player.position,
@@ -1591,13 +1670,11 @@ async function main() {
     });
     if (pev.arresting) hud.setPrompt('🚓 Kai-ya thooku! Run, or be arrested');
     // Getting away: out of the search circle (centred where the police last had you) = they give up.
-    const me = stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
     const copDist = police.blips().reduce((d, b) => Math.min(d, Math.hypot(b.x - me.x, b.z - me.z)), Infinity);
-    if (wanted.level > lastStars) wanted.seenAt(me.x, me.z); // new stars: the search starts here
     if (wanted.update(dt, me.x, me.z, copDist)) hud.say(POLICE, ESCAPED_LINE);
     lastStars = wanted.level;
     if (pev.officerHit) wanted.report('assaultPolice');
-    if (stolen && wanted.level === 1) {
+    if (stolen && !ownedNow() && wanted.level === 1) { // your own bike / car isn't 'keeping a stolen vehicle'
       stolenFor += dt;
       if (stolenFor > KEEP_STOLEN_SECONDS) {
         wanted.report('keepStolen');
@@ -1638,9 +1715,9 @@ async function main() {
     const drivingAny = ride.driving || !!stolen;
     const vPos = stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
     const vSpeed = stolen ? Math.abs(stolenSpeed) : ride.driving ? Math.abs(auto.speed) : player.speed;
-    // Story quests: a sudden loss of speed while driving = a hard knock (fragile cargo minds).
-    quests.update(dt, questCtx(drivingAny && lastVSpeed - vSpeed > JOLT_DROP));
-    lastVSpeed = drivingAny ? vSpeed : 0;
+    // Story quests: a sudden loss of speed while driving = a hard knock (fragile cargo minds; judged per physics step).
+    quests.update(dt, questCtx(joltPending));
+    joltPending = false;
     auto.speedLimit = flood.slowAt(auto.group.position.x, auto.group.position.z) * upkeep.speedFactor;
     // Your own other vehicles: battered = slower; empty tank = a crawl to the nearest bunk.
     const ownCar = ownedNow();
@@ -1763,7 +1840,7 @@ async function main() {
       inVehicle: drivingAny,
       vehicleKind: stolen ? soundKind(stolen.kind) : ride.driving ? 'auto' : null,
       speed: drivingAny ? vSpeed : 0,
-      throttle: drivingAny ? Number(input.isDown('KeyW')) - Number(input.isDown('KeyS')) : 0,
+      throttle: drivingAny && free ? Number(input.isDown('KeyW')) - Number(input.isDown('KeyS')) : 0, // W/S pan the full map
       footSpeed: drivingAny || !player.onFoot ? 0 : player.speed,
       nearTemple: Math.max(0, 1 - Math.hypot(player.position.x, player.position.z) / 45),
       nearSea: THREE.MathUtils.clamp(1 - (SEA_X - vPos.x) / 70, 0, 1),
@@ -1776,12 +1853,13 @@ async function main() {
     const isNight = dayNight.night > 0.5;
     if (isNight !== wasNight) lightsOn = isNight;
     wasNight = isNight;
-    if (drivingAny && input.wasPressed('KeyL')) lightsOn = !lightsOn;
+    if (drivingAny && free && input.wasPressed('KeyL')) lightsOn = !lightsOn; // (L is the legend on the full map)
     if (drivingAny && free && input.wasPressed('KeyH')) {
       sound.horn(stolen ? soundKind(stolen.kind) : 'auto');
       let near: (typeof crowd.npcs)[number] | null = null;
       let nearD = HORN_HEARD;
       for (const n of crowd.npcs) {
+        if (!n.root.visible) continue; // off the street at this hour
         const d = n.root.position.distanceTo(vPos);
         if (d < nearD) {
           near = n;
@@ -1829,13 +1907,13 @@ async function main() {
     if (economy.seized) hud.setMission(MISSION_SEIZED.replace('{cost}', economy.redeemCost.toLocaleString('en-IN')));
     else if (quests.active && !jobs.busy) hud.setMission(quests.mission);
     else if (jobs.phase !== 'off') {
-      hud.setMission(jobs.rides === 0 ? `${jobs.mission}  ·  W/S drive, A/D steer, Space brake` : jobs.mission);
+      hud.setMission(jobs.mission);
     }
     const pp = player.position;
     guideAge += dt;
     if (guideAge > 0.25) {
       guideAge = 0;
-      const from = stolen ? stolen.group.position : player.onFoot ? player.position : auto.group.position;
+      const from = stolen ? stolen.group.position : ride.phase === 'onFoot' ? player.position : auto.group.position;
       if (nav && Math.hypot(nav.x - from.x, nav.z - from.z) < ARRIVE_M) {
         phone.notify(`📍 Vandhaachu! ${nav.name}`);
         nav = null;
@@ -1848,7 +1926,7 @@ async function main() {
       if (turn && t) {
         const name = nav ? nav.name : 'kind' in t && t.kind === 'pickup' ? 'Pickup' : 'Drop-off';
         const road = turn.next ? roadName(turn.at, turn.next) : undefined;
-        const mins = Math.max(1, Math.round(navLeft / (player.onFoot ? 1.8 : 9) / 60));
+        const mins = Math.max(1, Math.round(navLeft / (!stolen && ride.phase === 'onFoot' ? 1.8 : 9) / 60));
         navInfo = {
           arrow: turn.kind === 'left' ? '↰' : turn.kind === 'right' ? '↱' : '📍',
           dist: fmtDist(turn.dist),

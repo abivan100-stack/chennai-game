@@ -1,8 +1,8 @@
 // Self-check for the pure logic modules. Run: npm run check (Node 22.18+ runs .ts directly).
-import { sunDirection, istClock } from '../src/world/solar.ts';
+import { sunDirection, istClock, istDayNumber, migrateDay } from '../src/world/solar.ts';
 import { PRESETS, stepDown, stepUp, type QualitySettings } from '../src/core/quality.ts';
 import { STOPS, fare, payment, stopPoint } from '../src/missions/data.ts';
-import { DAILY_DUE, Economy, LOAN_TOTAL } from '../src/missions/economy.ts';
+import { DAILY_DUE, Economy, LOAN_TOTAL, SEIZE_PENALTY } from '../src/missions/economy.ts';
 import { nextTurn, route, routeLength } from '../src/missions/route.ts';
 import { SEARCH_RADIUS, SIGHT_DIST, Wanted } from '../src/combat/wanted.ts';
 import { DRAIN, ENERGY_MAX, ENERGY_START, Energy } from '../src/player/energy.ts';
@@ -20,6 +20,13 @@ const elevDeg = (iso: string) => (Math.asin(sunDirection(ist(iso)).y) * 180) / M
 
 // --- Sun ---
 assert(istClock(ist('2026-06-21T14:05:00')) === '14:05', 'istClock formats IST');
+// Day numbers keep counting across New Year (day-of-year used to wrap 365 -> 1).
+assert(istDayNumber(ist('2027-01-01T00:30:00')) === istDayNumber(ist('2026-12-31T23:30:00')) + 1, 'day number crosses New Year');
+assert(istDayNumber(ist('2026-12-01T23:59:00')) === istDayNumber(ist('2026-12-01T00:00:00')), 'day number changes at IST midnight');
+// Old saves: a day-of-year converts to the same day; last year's 365 seen in January is yesterday-ish.
+assert(migrateDay(335, ist('2026-12-01T10:00:00')) === istDayNumber(ist('2026-12-01T10:00:00')), 'migrate today');
+assert(migrateDay(365, ist('2027-01-02T10:00:00')) === istDayNumber(ist('2026-12-31T10:00:00')), 'migrate last year');
+assert(migrateDay(20_000, 0) === 20_000, 'new day numbers pass through');
 assert(Math.abs(elevDeg('2026-06-21T12:09:00') - 79.6) < 2, 'June noon: sun ~80° high');
 assert(sunDirection(ist('2026-06-21T12:09:00')).z < 0, 'June noon: sun to the north (Chennai is south of the tropic)');
 assert(Math.abs(elevDeg('2026-12-21T12:09:00') - 53.5) < 2, 'December noon: sun ~53° high');
@@ -135,11 +142,30 @@ const ks = new Economy();
 ks.tickDay(1);
 for (let d = 2; d <= 4; d++) ks.tickDay(d);
 assert(ks.seized && ks.missedDays === 3, 'three missed days: auto seized');
-ks.cash = ks.redeemCost - 1;
-assert(!ks.redeem(), 'cannot redeem without enough cash');
+for (let d = 5; d <= 9; d++) ks.tickDay(d);
+assert(ks.missedDays === 3, 'seized: the overdue stops growing (nothing to earn with)');
 ks.cash = ks.redeemCost;
 const loanBefore = ks.loan;
 assert(ks.redeem() && !ks.seized && ks.cash === 0 && ks.loan === loanBefore - 3 * DAILY_DUE, 'redeem: overdue off the loan, penalty kept');
+// Broke: he still hands it back and the whole cost goes on the kadan (else you could never earn again).
+const kb = new Economy();
+kb.tickDay(1);
+for (let d = 2; d <= 4; d++) kb.tickDay(d);
+const kbLoan = kb.loan;
+assert(kb.redeem() && !kb.seized && kb.loan === kbLoan + SEIZE_PENALTY, 'broke redeem: only the penalty is added');
+// Nearly paid off: the overdue can't be more than what's owed (no money vanishing).
+const kn = new Economy();
+kn.tickDay(1);
+for (let d = 2; d <= 4; d++) kn.tickDay(d);
+kn.loan = 1000;
+assert(kn.redeemCost === 1000 + SEIZE_PENALTY, 'redeem cost capped at what is owed + penalty');
+// After Chapter 1 (RC book handed over): a fine on the kadan has no daily due, no seizure.
+const k2 = new Economy();
+k2.loan = 0;
+k2.tickDay(1, false);
+k2.charge(300);
+for (let d = 2; d <= 6; d++) k2.tickDay(d, false);
+assert(!k2.seized && k2.missedDays === 0 && k2.loan === 300, 'chapter 2: no daily due, no seizure');
 
 // --- Traffic signals ---
 const sc = new SignalCycle();

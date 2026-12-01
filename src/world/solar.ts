@@ -19,6 +19,30 @@ export function istTime(ms: number) {
   return { day, hours: (day % 1) * 24 };
 }
 
+/**
+ * Game day number: whole IST days since 1970. Unlike the day of the year it never wraps at
+ * New Year, so day counters (rent, fleet, the daily due) keep working across it.
+ */
+export function istDayNumber(ms: number) {
+  return Math.floor((ms + IST_OFFSET_MS) / 86400_000);
+}
+
+/** Saves before istDayNumber stored day-of-year numbers (1-366); anything this small is one. */
+const LEGACY_DAY_MAX = 10_000;
+
+/**
+ * Convert a day number from an older save to istDayNumber, using the save's game clock: the
+ * day-of-year is read in the clock's year, or the year before when that would put it ahead.
+ */
+export function migrateDay(day: number, clockMs: number) {
+  if (day >= LEGACY_DAY_MAX) return day;
+  const today = istDayNumber(clockMs);
+  const doy = Math.floor(istTime(clockMs).day);
+  let abs = today - doy + day;
+  if (abs > today + 1) abs -= 365; // last year's day: close enough for a day counter
+  return abs;
+}
+
 /** "HH:MM" in IST. */
 export function istClock(ms: number) {
   return new Date(ms + IST_OFFSET_MS).toISOString().slice(11, 16);

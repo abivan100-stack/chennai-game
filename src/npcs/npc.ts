@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Animator } from '../characters/animator';
+import { skipWhenHidden } from '../core/hidden';
 import { biteCurve, reachCCD } from '../characters/ik';
 import { CHARACTER_HEIGHT, type CharacterAsset } from '../characters/catalog';
 import { GREETINGS, nextLine } from './dialogue';
@@ -81,7 +82,11 @@ export class Npc {
   private lineIndex = Math.floor(Math.random() * GREETINGS.length);
   private readonly toPlayer = new THREE.Vector3();
 
+  private readonly world: RAPIER.World;
+  private static readonly knockRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+
   constructor(scene: THREE.Scene, world: RAPIER.World, asset: CharacterAsset, opts: NpcOptions) {
+    this.world = world;
     this.name = opts.name;
     const body = cloneSkinned(asset.scene);
     // Mixamo bodies: their own clothes colours, skin, hair, build and face bits (look.ts).
@@ -101,6 +106,7 @@ export class Npc {
     this.root.add(body);
     this.root.scale.set(scale * build, scale, scale * build);
     this.root.position.copy(opts.position);
+    skipWhenHidden(this.root);
     scene.add(this.root);
 
     this.path = opts.path;
@@ -229,7 +235,7 @@ export class Npc {
     this.scoldCooldown = SCOLD_COOLDOWN;
     this.busy = SCOLD_SECONDS;
     if (this.seated) this.animator.play('sit_talk', { fade: 0.2 }); // tells you off without getting up
-    else this.animator.play('hit', { once: true, then: 'idle', fade: 0.1 });
+    else this.animator.play('hit', { once: true, then: 'idle', fade: 0.1, restart: true });
     this.animator.setSpeed(1);
     return nextLine(lines, Math.floor(Math.random() * lines.length));
   }
@@ -242,6 +248,10 @@ export class Npc {
   struck(move: 'punch' | 'swing' | 'kick', lines: readonly string[]) {
     this.hits++;
     const away = this.toPlayer.lengthSq() > 0 ? this.toPlayer.clone().normalize().negate() : new THREE.Vector3();
+    if (this.downT > 0) {
+      // Already down: they stay down and just shout (a flinch clip would stand them straight back up).
+      return nextLine(lines, Math.floor(Math.random() * lines.length));
+    }
     if (this.seated) {
       // Hit while sitting: no knock-back, no getting up to fight; they just shout from the seat.
       this.scoldCooldown = 0;
@@ -250,13 +260,29 @@ export class Npc {
     if (move === 'kick') {
       this.downT = KNOCKDOWN_SECONDS;
       this.busy = KNOCKDOWN_SECONDS + 0.6;
-      this.knock.copy(away).multiplyScalar(KNOCK.kick);
+      this.setKnock(away, KNOCK.kick);
       this.animator.play('fall', { once: true, fade: 0.08 });
       return nextLine(lines, Math.floor(Math.random() * lines.length));
     }
-    this.knock.copy(away).multiplyScalar(KNOCK[move]);
+    this.setKnock(away, KNOCK[move]);
     this.scoldCooldown = 0;
     return this.scold(lines);
+  }
+
+  /**
+   * Knock-back along `dir` (unit, on the ground) starting at `speed`; the slide (speed /
+   * KNOCK_DECAY metres) is cut short at any wall or vehicle behind them, so nobody ends up inside one.
+   */
+  private setKnock(dir: THREE.Vector3, speed: number) {
+    if (dir.lengthSq() === 0) return void this.knock.set(0, 0, 0); // hit from exactly where they stand
+    const p = this.root.position;
+    const ray = Npc.knockRay;
+    ray.origin = { x: p.x, y: p.y + 1, z: p.z };
+    ray.dir = { x: dir.x, y: 0, z: dir.z };
+    const slide = speed / KNOCK_DECAY;
+    const hit = this.world.castRay(ray, slide + RADIUS, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+    const room = hit ? Math.max(0, hit.timeOfImpact - RADIUS) : slide;
+    this.knock.copy(dir).multiplyScalar(speed * (room / slide));
   }
 
   /** Damage dealt to the player this frame (when fighting back). */

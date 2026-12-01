@@ -158,10 +158,10 @@ export class BigMap {
     if (input.wasPressed('Equal') || input.wasPressed('NumpadAdd') || input.wasPressed('KeyE')) this.zoomBy(1);
     if (input.wasPressed('Minus') || input.wasPressed('NumpadSubtract') || input.wasPressed('KeyQ')) this.zoomBy(-1);
     const pan = (PAN_SPEED * dt) / this.zoom;
-    if (input.isDown('KeyW') || input.isDown('ArrowUp')) this.cz -= pan;
-    if (input.isDown('KeyS') || input.isDown('ArrowDown')) this.cz += pan;
-    if (input.isDown('KeyA') || input.isDown('ArrowLeft')) this.cx -= pan;
-    if (input.isDown('KeyD') || input.isDown('ArrowRight')) this.cx += pan;
+    if (input.isDown('KeyW')) this.cz -= pan;
+    if (input.isDown('KeyS')) this.cz += pan;
+    if (input.isDown('KeyA')) this.cx -= pan;
+    if (input.isDown('KeyD')) this.cx += pan;
     if (input.wasPressed('KeyC') || this.recentre) {
       this.cx = s.player.x;
       this.cz = s.player.z;

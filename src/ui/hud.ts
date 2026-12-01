@@ -1,5 +1,10 @@
 /** On-screen HUD. Plain DOM over the canvas (elements live in index.html). */
 const $ = (id: string) => document.getElementById(id)!;
+/** Bar width in whole percent, written only when it changes (these are set every frame). */
+const setWidth = (el: HTMLElement, pct: number) => {
+  const w = `${Math.max(0, Math.round(pct))}%`;
+  if (el.style.width !== w) el.style.width = w;
+};
 const SAY_SECONDS = 4;
 const CHAPTER_CARD_MS = 6500;
 let sayTimer = 0;
@@ -69,7 +74,7 @@ export const hud = {
   },
   /** Energy 0-100 (flashes when low). */
   setEnergy(energy: number, low: boolean) {
-    $('energy-fill').style.width = `${Math.max(0, energy)}%`;
+    setWidth($('energy-fill'), energy);
     $('energy').classList.toggle('low', low);
   },
   /** Order menu at a hotel / shop (null hides it). Rows: "1  Masala dosa  ₹60  +35⚡". */
@@ -89,8 +94,12 @@ export const hud = {
   /** Health 0-100 and wanted stars 0-3. */
   setStatus(health: number, stars: number) {
     const fill = $('health-fill');
-    fill.style.width = `${Math.max(0, health)}%`;
-    fill.style.background = health > 50 ? '#3bc45a' : health > 25 ? '#f2b300' : '#e53935';
+    setWidth(fill, health);
+    const bg = health > 50 ? '#3bc45a' : health > 25 ? '#f2b300' : '#e53935';
+    if (fill.dataset.bg !== bg) {
+      fill.dataset.bg = bg;
+      fill.style.background = bg;
+    }
     const el = $('stars');
     const text = stars > 0 ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
     if (el.textContent !== text) el.textContent = text;

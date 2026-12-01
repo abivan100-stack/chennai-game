@@ -26,7 +26,7 @@ export const PAINT_PRICE = 1500;
 export const fuelFactor = (has: readonly string[]) => (has.includes('cng') ? 0.6 : 1);
 /** Fare multiplier from the upgrades. */
 export const fareFactor = (has: readonly string[]) => 1 + (has.includes('music') ? 0.1 : 0) + (has.includes('meter') ? 0.1 : 0);
-/** m/s lost in one frame that a passenger counts as a bump (seat covers soften it). */
+/** m/s lost in one physics step (1/60 s) that a passenger counts as a bump (seat covers soften it). */
 export const bumpDecel = (has: readonly string[]) => (has.includes('seats') ? 5 : 3.5);
 
 /** The dealer's stock: each item can be bought once. kind = traffic vehicle kind. */

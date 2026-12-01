@@ -33,6 +33,8 @@ export class Ride {
   phase: Phase = 'onFoot';
   /** Called when the player starts / stops driving (camera, HUD, mission text). */
   onDrivingChange: (driving: boolean) => void = () => {};
+  /** Is there room to stand at these feet? (set by the game: a physics overlap test) */
+  isClear: (feet: THREE.Vector3) => boolean = () => true;
 
   private readonly player: PlayerController;
   private readonly auto: AutoRickshaw;
@@ -76,8 +78,15 @@ export class Ride {
     this.go('approach');
   }
 
+  /** Get out on the side with room (the side you got in first): never into a wall or a parked car. */
+  private pickExitSide() {
+    const at = (s: number) => this.auto.group.localToWorld(this.tmp.set(s * ENTRY_OFFSET.x, 0, ENTRY_OFFSET.z));
+    if (!this.isClear(at(this.side)) && this.isClear(at(-this.side))) this.side = -this.side;
+  }
+
   exit() {
     if (!this.canExit) return;
+    this.pickExitSide();
     this.auto.park();
     this.player.animator.play('stand_up', { once: true, fade: SWIVEL_SECONDS });
     this.player.animator.setSpeed(0); // hold the seated first frame while swivelling
@@ -186,6 +195,7 @@ export class Ride {
   forceOut() {
     if (this.phase === 'onFoot') return;
     const wasDriving = this.phase === 'driving';
+    this.pickExitSide();
     this.player.walkTo(null);
     this.pinned = false;
     const out = this.auto.group.localToWorld(this.standPoint(this.tmp).setY(0));

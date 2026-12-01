@@ -13,7 +13,10 @@ import { SEARCH_RADIUS, MAX_STARS } from './wanted';
 const CHASE_SPEED = 22;
 const CORNER_SPEED = 9;
 const STOP_DIST = 13; // jeep stops and officers get out this close to you
-const REBOARD_DIST = 30; // you got away from the officers on foot: they get back in
+/** Jeep wedged on a kerb this close to you (you're in a park, the temple, on the beach): they get out and come on foot. */
+const FOOT_CHASE_DIST = 45;
+const WEDGED_SECONDS = 1;
+const REBOARD_DIST = 50; // you got away from the officers on foot: they get back in (beyond FOOT_CHASE_DIST, or they'd hop straight back in)
 const SPAWN_DIST = [38, 55]; // dispatched units appear on a road this far from you, out of sight
 /** A unit further than this gets re-dispatched near you: beyond the search circle, so outrunning them works. */
 const DISPATCH_FROM = SEARCH_RADIUS[MAX_STARS] + 30;
@@ -221,9 +224,11 @@ export class Police {
   }
 
   /** Jeep colliders (for "you rammed the police"). */
-  get jeepColliders() {
-    return this.units.map((u) => u.collider);
+  /** The jeeps' colliders (fixed set; read every physics step and by every sight ray, so built once). */
+  get jeepColliders(): readonly RAPIER.Collider[] {
+    return (this.jeeps ??= this.units.map((u) => u.collider));
   }
+  private jeeps: RAPIER.Collider[] | null = null;
 
   /** Minimap blips: jeeps on duty and officers on foot. */
   blips() {
@@ -254,7 +259,10 @@ export class Police {
     // Knocked back a little, away from the player.
     const p = o.root.position;
     const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
-    const push = move === 'punch' ? 0.25 : 0.5;
+    let push = move === 'punch' ? 0.25 : 0.5;
+    // Not through a wall or a vehicle behind them.
+    const wall = this.world.castRay(new RAPIER.Ray({ x: p.x, y: p.y + 1, z: p.z }, { x: (p.x - from.x) / d, y: 0, z: (p.z - from.z) / d }), push + 0.4, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+    if (wall) push = Math.max(0, wall.timeOfImpact - 0.4);
     p.x += ((p.x - from.x) / d) * push;
     p.z += ((p.z - from.z) / d) * push;
     o.anim.play('idle', { fade: 0 }); // restart the reaction clip even if it's already playing
@@ -294,7 +302,8 @@ export class Police {
           u.repath = 0.5;
           u.path = route({ x: u.currPos.x, z: u.currPos.z }, { x: ctx.player.x, z: ctx.player.z }, X_LINES, Z_LINES);
         }
-        if (d < STOP_DIST) this.dismount(u);
+        // Off the road the jeep can't reach you: it noses into the kerb and stays there.
+        if (d < STOP_DIST || (d < FOOT_CHASE_DIST && u.stuck > WEDGED_SECONDS)) this.dismount(u);
         return;
       }
       // Officers on foot.
@@ -441,6 +450,7 @@ export class Police {
 
   private dismount(u: Unit) {
     u.state = 'onFoot';
+    u.stuck = 0;
     const side = new THREE.Vector3(1, 0, 0).applyQuaternion(u.currRot);
     u.officers.forEach((o, i) => {
       const s = i === 0 ? 1 : -1;
@@ -461,6 +471,7 @@ export class Police {
   private remount(u: Unit) {
     u.state = 'chase';
     u.repath = 0;
+    u.stuck = 0; // a fresh start, or the old wedge would put them straight back out
     for (const o of u.officers) hide(o);
   }
 
@@ -500,8 +511,8 @@ export class Police {
       o.anim.update(dt);
       return r;
     }
-    r.arrestDist = d; // only officers on their feet can arrest you
     const see = d < SIGHT && this.canSee(p, 1.45, ctx);
+    r.arrestDist = see ? d : Infinity; // only officers on their feet, with nothing between you, can arrest you
     r.seen = see;
     o.root.rotation.y = Math.atan2(dx, dz);
     const armed = ctx.level >= 2;
@@ -512,11 +523,11 @@ export class Police {
       const before = o.punchT;
       o.punchT += dt;
       const hitAt = o.hook ? HOOK_HIT_AT : MELEE_HIT_AT;
-      if (before < hitAt && o.punchT >= hitAt && d < MELEE_RANGE + 0.3 && !ctx.vehicle) {
+      if (before < hitAt && o.punchT >= hitAt && d < MELEE_RANGE + 0.3 && see && !ctx.vehicle) {
         r.damage = MELEE_DAMAGE * (ctx.blocking ? 0.3 : 1);
       }
       if (o.punchT > MELEE_EVERY * 0.8) o.punchT = -1;
-    } else if (armed && d < MELEE_RANGE && !ctx.vehicle) {
+    } else if (armed && d < MELEE_RANGE && see && !ctx.vehicle) { // (not through a wall: then they come round it)
       // Too close for the gun: fists.
       if (o.punchCooldown <= 0) {
         o.punchCooldown = MELEE_EVERY;
@@ -578,14 +589,26 @@ export class Police {
   }
 
   /** Clear line from `from` (at chest height `h`) to the player, ignoring people and the player's vehicle. */
+  private readonly seeDir = new THREE.Vector3();
+  private readonly seeRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  private readonly notJeep = (c: RAPIER.Collider) => !this.jeepColliders.includes(c);
+
   private canSee(from: THREE.Vector3, h: number, ctx: PoliceContext) {
+    // Scratch vectors and one ray, reused: this runs for every unit and officer every frame.
     const a = this.tmp.set(from.x, h, from.z);
-    const b = new THREE.Vector3(ctx.player.x, ctx.vehicle ? 1.2 : ctx.player.y + 0.5, ctx.player.z);
-    const dir = b.clone().sub(a);
+    const dir = this.seeDir.set(ctx.player.x, ctx.vehicle ? 1.2 : ctx.player.y + 0.5, ctx.player.z).sub(a);
     const len = dir.length();
     if (len < 1) return true;
     dir.divideScalar(len);
-    const hit = this.world.castRay(new RAPIER.Ray(a, dir), len - 1, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, ctx.vehicle ?? undefined, undefined, (c) => !this.jeepColliders.includes(c));
+    const ray = this.seeRay;
+    ray.origin.x = a.x;
+    ray.origin.y = a.y;
+    ray.origin.z = a.z;
+    ray.dir.x = dir.x;
+    ray.dir.y = dir.y;
+    ray.dir.z = dir.z;
+    // Right up to you: a wall you're pressed against must still block (you are kinematic, not hit).
+    const hit = this.world.castRay(ray, len - 0.2, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, ctx.vehicle ?? undefined, undefined, this.notJeep);
     return hit === null;
   }
 

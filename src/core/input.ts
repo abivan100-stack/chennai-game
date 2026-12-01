@@ -10,12 +10,16 @@ let mouseY = 0;
 /** Keys whose browser default (scroll, find-next) would fight the game. */
 const BLOCK_DEFAULT = new Set(['Space', 'F3', 'ArrowUp', 'ArrowDown', 'Tab']);
 
+/** Arrow keys do the same as WASD everywhere (driving, walking, map). */
+const ALIAS: Record<string, string> = { ArrowUp: 'KeyW', ArrowLeft: 'KeyA', ArrowDown: 'KeyS', ArrowRight: 'KeyD' };
+const codeOf = (e: KeyboardEvent) => ALIAS[e.code] ?? e.code;
+
 addEventListener('keydown', (e) => {
   if (BLOCK_DEFAULT.has(e.code)) e.preventDefault();
-  if (!e.repeat) pressed.add(e.code);
-  held.add(e.code);
+  if (!e.repeat) pressed.add(codeOf(e));
+  held.add(codeOf(e));
 });
-addEventListener('keyup', (e) => held.delete(e.code));
+addEventListener('keyup', (e) => held.delete(codeOf(e)));
 addEventListener('blur', () => held.clear()); // avoid stuck keys after alt-tab
 // Left click while playing (pointer locked) = 'Mouse0' (the click that locks the pointer doesn't count).
 addEventListener('mousedown', (e) => {

@@ -108,15 +108,24 @@ function patch(m: THREE.MeshStandardMaterial) {
   m.needsUpdate = true;
 }
 
-/** Add lamp light to every standard material in the scene not done yet. */
-export function patchLampLight(root: THREE.Object3D) {
-  root.traverse((o) => {
-    const mats = (o as THREE.Mesh).material;
-    if (!mats) return;
-    for (const m of Array.isArray(mats) ? mats : [mats]) {
-      if (patched.has(m)) continue;
-      patched.add(m);
-      if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) patch(m as THREE.MeshStandardMaterial);
-    }
-  });
+const one = (m: THREE.Material) => {
+  if (patched.has(m)) return;
+  patched.add(m);
+  if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) patch(m as THREE.MeshStandardMaterial);
+};
+const visit = (o: THREE.Object3D) => {
+  const mats = (o as THREE.Mesh).material;
+  if (!mats) return;
+  if (Array.isArray(mats)) for (const m of mats) one(m);
+  else one(mats);
+};
+
+/**
+ * Add lamp light to every standard material not done yet. visibleOnly: the periodic catch-up
+ * for new vehicles / people walks only what is drawn (the whole scene, hundreds of hidden
+ * skeletons included, is ~55k nodes); hidden things get patched the first time they show.
+ */
+export function patchLampLight(root: THREE.Object3D, visibleOnly = false) {
+  if (visibleOnly) root.traverseVisible(visit);
+  else root.traverse(visit);
 }

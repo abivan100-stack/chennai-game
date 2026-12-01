@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Animator } from '../characters/animator';
+import { skipWhenHidden } from '../core/hidden';
 import { pair, pairAt, poseRider, type RiderPose } from '../characters/rider';
 import type { CharacterAsset, NpcModelId } from '../characters/catalog';
 import { RIVER, block, blocks, SETBACK } from '../world/layout';
@@ -24,6 +25,10 @@ const PUSH_ON = 2.5;
 const AI_SPEED = 1.15;
 const PLAYER_TOP = 1.35;
 const PLAYER_ACCEL = 1.25;
+/** Vehicles you drive: sideways pull full steering may ask for (m/s2), so fast turns are wide, not instant spins. */
+const DRIVE_GRIP = 12;
+const DRIVE_STEER_IN = 3.5; // per second: how fast a held key turns the wheel (taps = small corrections)
+const DRIVE_STEER_BACK = 7; // ...and how fast it straightens when let go
 /**
  * Your fault, now and then: when you cut in close in front of a moving vehicle (or stop dead in
  * its lane) it reacts late this often, for LATE_SECONDS, and hits you.
@@ -86,12 +91,16 @@ export const SPEC: Record<Kind, { speed: number; length: number; width: number; 
 };
 /** After a shove, a vehicle goes limp (pure physics) this long, then steers back to its lane. */
 const KNOCK_SECONDS = 2.5;
+/** m/s of relative speed for a limp (shoved) vehicle to knock another one limp too. */
+const LIMP_PASS_SPEED = 1;
+/** Where the vehicle you drive feels for the ground: nose, middle, tail (fraction of its length). */
+const GROUND_SAMPLES = [-0.4, 0, 0.4];
 const STEER_GAIN = 5; // yaw rate per radian of heading error
 const GRIP = 0.25; // fraction of the velocity error corrected per step (tyre grip)
 
 /** Handling when the player drives a stolen vehicle (arcade). */
 const HANDLING: Record<Kind, { top: number; accel: number; turn: number }> = {
-  auto: { top: 18, accel: 6, turn: 1.9 },
+  auto: { top: 12.4, accel: 2.4, turn: 1.6 }, // x PLAYER_TOP / PLAYER_ACCEL = like your own (60 km/h)
   car: { top: 26, accel: 9, turn: 1.6 },
   bus: { top: 15, accel: 3, turn: 0.8 },
   scooter: { top: 20, accel: 8, turn: 2.4 },
@@ -242,6 +251,8 @@ export interface Vehicle {
   driver: THREE.Group | null;
   lights: THREE.MeshStandardMaterial[];
   ctl: { throttle: number; steer: number; brake: boolean };
+  /** Smoothed steering input (-1..1) while the player drives it. */
+  steerAmt: number;
   group: THREE.Group;
   wheels: THREE.Object3D[];
   wheelR: number;
@@ -254,6 +265,8 @@ export interface Vehicle {
   collider: RAPIER.Collider;
   target: number; // speed we want (set per frame from corners / obstacles)
   knocked: number; // s left of being pushed around
+  /** Stopped for a red light, or queued behind a vehicle that is. */
+  held: boolean;
   id: number;
   /** Body colour it was built with (owned vehicles are saved with it). */
   colour?: number;
@@ -431,6 +444,8 @@ export class Traffic {
     }
   }
   private ambientCheck = 0;
+  /** Ids only count up: vehicles.length repeats one after setFleet removes a unit (tie-breaks need them unique). */
+  private nextId = 0;
   /** Blocks with a road on every side, away from the river: loops traffic can drive round. */
   private readonly streetBlocks = blocks().filter((b) => b.kind !== 'beach' && b.road.w && b.road.e && b.road.n && b.road.s && !(b.z0 < RIVER.z1 + 10 && b.z1 > RIVER.z0 - 10));
 
@@ -516,11 +531,12 @@ export class Traffic {
       body,
     );
     const veh: Vehicle = {
-      kind, mode: 'ai', driver, lights, ctl: { throttle: 0, steer: 0, brake: false },
+      kind, mode: 'ai', driver, lights, ctl: { throttle: 0, steer: 0, brake: false }, steerAmt: 0,
       group, wheels: wheelMeshes, wheelR, body, path, s: s0, v: sp.speed, blockedFor: 0, honkIn: 0,
-      collider, target: sp.speed, knocked: 0, id: this.vehicles.length, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
+      collider, target: sp.speed, knocked: 0, held: false, id: this.nextId++, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
       prevPos: this.pos.clone(), currPos: this.pos.clone(), prevRot: rot.clone(), currRot: rot.clone(),
     };
+    skipWhenHidden(group); // hidden: skip its parts' (and driver's bones') matrices
     this.vehicles.push(veh);
     return veh;
   }
@@ -552,8 +568,16 @@ export class Traffic {
       for (const o of this.vehicles) if (o.blocker === veh) o.blocker = null;
     }
     for (const veh of this.ambient) {
-      if (veh.mode !== 'ai' || !veh.driver || veh.off) continue; // stolen / abandoned / off duty: leave it
-      if (Math.hypot(veh.currPos.x - player.x, veh.currPos.z - player.z) < AMBIENT_RECYCLE) continue;
+      const far = Math.hypot(veh.currPos.x - player.x, veh.currPos.z - player.z) >= AMBIENT_RECYCLE;
+      // One you stole and left far behind: a new driver takes it back into the pool (else every
+      // theft shrinks the traffic for the rest of the session).
+      if (far && veh.mode === 'parked' && !veh.driver && !veh.off) {
+        veh.driver = seatDriver(this.driverModels[Math.floor(Math.random() * this.driverModels.length)], veh.group, RIDER_POSE[veh.kind]);
+        veh.mode = 'ai';
+        veh.knocked = 0;
+      }
+      if (veh.mode !== 'ai' || !veh.driver || veh.off) continue; // stolen / just abandoned / off duty: leave it
+      if (!far) continue;
       for (let tries = 0; tries < 10; tries++) {
         const b = this.streetBlocks[Math.floor(Math.random() * this.streetBlocks.length)];
         if (Math.hypot((b.x0 + b.x1) / 2 - player.x, (b.z0 + b.z1) / 2 - player.z) > AMBIENT_RING[1] + 40) continue;
@@ -654,11 +678,6 @@ export class Traffic {
         blocked = obstacles.some((o) => !o.player && inLane(o.x, o.z) >= 0);
       }
       veh.sawPlayer = mine;
-      veh.waitVeh = blocker && veh.v < 0.5 ? veh.waitVeh + dt : 0;
-      if (veh.waitVeh > PATIENCE) {
-        veh.waitVeh = 0;
-        veh.pushOn = PUSH_ON;
-      }
       if (blocked || blocker) target = 0;
       // Traffic lights: stop at the line on red, and on amber unless too close to stop.
       let atSignal = false;
@@ -670,6 +689,14 @@ export class Traffic {
           target = Math.min(target, Math.max(0, (sig.distToStop - 0.8) * 0.9));
           atSignal = true;
         }
+      }
+      // Waiting at a red light, or in the queue behind one, is not a jam: no nosing through the car
+      // ahead, no hopping forward through the junction.
+      veh.held = atSignal || (blocker !== null && blocker.mode === 'ai' && blocker.held);
+      veh.waitVeh = blocker && veh.v < 0.5 && !veh.held ? veh.waitVeh + dt : 0;
+      if (veh.waitVeh > PATIENCE) {
+        veh.waitVeh = 0;
+        veh.pushOn = PUSH_ON;
       }
       veh.target = target * this.slowAt(p.x, p.z);
       // Wedged (wants to go, isn't moving): put it back on its lane a little further on.
@@ -686,7 +713,7 @@ export class Traffic {
       veh.path.at(veh.s, this.pos, this.dir);
       const offLane = Math.hypot(p.x - this.pos.x, p.z - this.pos.z) > 2 || veh.hx * Math.sin(this.headingOf(veh)) + veh.hz * Math.cos(this.headingOf(veh)) < 0.5;
       veh.tangled = offLane && veh.knocked <= 0 ? veh.tangled + dt : 0;
-      veh.stalled = veh.v < 0.3 && !atSignal && !mine ? veh.stalled + dt : 0;
+      veh.stalled = veh.v < 0.3 && !veh.held && !mine ? veh.stalled + dt : 0;
       if (veh.tangled > UNTANGLE_AFTER || veh.stalled > STALL_AFTER) this.relocate(veh, obstacles);
 
       // Chennai rules: if you're in the way, they let you know.
@@ -705,6 +732,9 @@ export class Traffic {
       const pv = veh.body.linvel();
       veh.pvx = pv.x;
       veh.pvz = pv.z;
+      // Counts down in every mode: a parked or driven vehicle that got knocked must not stay limp
+      // for good (and pass it on to everything that touches it).
+      if (veh.knocked > 0) veh.knocked -= dt;
       if (veh.mode === 'parked' || veh.off) continue; // abandoned: just friction and damping (off duty: not there)
       if (veh.mode === 'player') {
         this.drivePlayer(veh, dt);
@@ -712,7 +742,7 @@ export class Traffic {
         continue;
       }
       if (veh.knocked > 0) {
-        veh.knocked -= dt;
+        veh.v = Math.hypot(pv.x, pv.z); // fresh, so a pile-up that has come to rest counts as stalled
         continue; // let physics push it about
       }
       const t = veh.body.translation();
@@ -744,12 +774,22 @@ export class Traffic {
    * After each world.step(): anything touching a pusher (the player, the player's auto) or an
    * already-shoved vehicle goes limp too. Records poses for interpolation.
    */
+  private readonly limp = new Set<RAPIER.Collider>(); // reused every physics step
+
   afterStep(world: RAPIER.World, pushers: RAPIER.Collider[], yours: RAPIER.Collider | null = null, yoursVel: { x: number; z: number } | null = null) {
-    const limp = new Set(this.vehicles.filter((v) => v.knocked > 0).map((v) => v.collider));
+    const limp = this.limp;
+    limp.clear();
+    for (const v of this.vehicles) if (v.knocked > 0) limp.add(v.collider);
     for (const veh of this.vehicles) {
       world.contactPairsWith(veh.collider, (other) => {
         const byPlayer = pushers.includes(other);
         if (!byPlayer && !limp.has(other)) return;
+        // A limp neighbour only passes it on with a real knock; two resting against each other
+        // would otherwise keep each other limp forever.
+        if (!byPlayer) {
+          const ov = other.parent()!.linvel();
+          if (Math.hypot(veh.pvx - ov.x, veh.pvz - ov.z) < LIMP_PASS_SPEED) return;
+        }
         if (byPlayer && veh.knocked <= 0) {
           this.honk(veh.kind);
           // Vehicle against vehicle: how hard, and whose fault.
@@ -801,6 +841,10 @@ export class Traffic {
       f.anim.update(dt);
       if (f.t > FLEE_SECONDS) {
         f.root.removeFromParent();
+        // A clone: geometry and materials are shared, but its skeleton's bone texture (GPU) and
+        // the mixer's cache are its own.
+        f.anim.dispose();
+        f.root.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && (o as THREE.SkinnedMesh).skeleton.dispose());
         this.fleeing.splice(i, 1);
       }
     }
@@ -820,12 +864,10 @@ export class Traffic {
       if (eye) {
         const d = veh.group.position.distanceTo(eye);
         veh.group.visible = (!veh.off && d < DRAW_DIST && this.rank[i] < MAX_DRAWN) || veh.mode === 'player';
-        veh.group.matrixWorldAutoUpdate = veh.group.visible; // hidden: skip its parts' (and driver's bones') matrices
         const near = d < DETAIL_DIST || veh.mode === 'player';
         for (const w of veh.wheels) w.visible = near;
         if (veh.driver) {
           veh.driver.visible = near;
-          veh.driver.matrixWorldAutoUpdate = near;
         }
       }
       const lv = veh.body.linvel();
@@ -843,7 +885,8 @@ export class Traffic {
     let best: Vehicle | null = null;
     let bestD = Infinity;
     for (const v of this.vehicles) {
-      if (v.off) continue;
+      // Off duty, or one of your own Anna Travels units at work (taking it = robbing your own driver).
+      if (v.off || this.fleetAutos.includes(v)) continue;
       const d = Math.hypot(v.currPos.x - p.x, v.currPos.z - p.z) - SPEC[v.kind].length / 2;
       if (d < 1.8 && d < bestD && !v.locked) {
         best = v;
@@ -885,6 +928,7 @@ export class Traffic {
   /** Player got out: the vehicle stays where it is. */
   release(v: Vehicle) {
     v.mode = 'parked';
+    v.knocked = 0;
   }
 
   control(v: Vehicle, throttle: number, steer: number, brake: boolean) {
@@ -912,12 +956,15 @@ export class Traffic {
     let top = 0;
     // The highest ground under the nose, middle and tail (so the front climbs the kerb first).
     const f = this.dir.set(0, 0, 1).applyQuaternion(v.group.quaternion);
-    for (const k of [-0.4, 0, 0.4]) {
-      this.groundRay.origin = { x: t.x + f.x * SPEC[v.kind].length * k, y: t.y + 0.6, z: t.z + f.z * SPEC[v.kind].length * k };
+    const o = this.groundRay.origin; // written in place: this runs every physics step
+    for (const k of GROUND_SAMPLES) {
+      o.x = t.x + f.x * SPEC[v.kind].length * k;
+      o.y = t.y + 0.6;
+      o.z = t.z + f.z * SPEC[v.kind].length * k;
       const hit = this.world.castRay(this.groundRay, 0.9, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
       if (hit) top = Math.max(top, t.y + 0.6 - hit.timeOfImpact);
     }
-    if (top > 0.45) top = t.y; // a wall, not a step: stay put (the body box stops you)
+    if (top - t.y > 0.45) top = t.y; // a wall, not a step: stay put (the body box stops you)
     v.body.setTranslation({ x: t.x, y: t.y + (top - t.y) * Math.min(1, dt * 12), z: t.z }, true);
   }
 
@@ -932,14 +979,24 @@ export class Traffic {
     let speed = lv.x * fx + lv.z * fz;
     const { throttle, steer, brake } = v.ctl;
     if (brake) speed *= 1 - Math.min(1, 4 * dt);
-    else if (throttle > 0) speed = speed < -0.3 ? speed + h.accel * 2 * dt : Math.min(h.top * PLAYER_TOP * v.limit * this.slowAt(v.currPos.x, v.currPos.z), speed + h.accel * PLAYER_ACCEL * dt);
+    else if (throttle > 0) {
+      const cap = h.top * PLAYER_TOP * v.limit * this.slowAt(v.currPos.x, v.currPos.z);
+      // Over the cap (tank just ran dry, into flood water): ease down to it. Snapping there in one
+      // step read as a 30 m/s crash: dents, passenger bumps, cargo knocks.
+      speed = speed < -0.3 ? speed + h.accel * 2 * dt : speed > cap ? Math.max(cap, speed - h.accel * 2 * dt) : Math.min(cap, speed + h.accel * PLAYER_ACCEL * dt);
+    }
     else if (throttle < 0) speed = speed > 0.3 ? speed - h.accel * 2 * dt : Math.max(-5, speed - h.accel * 0.7 * dt);
     else speed *= 1 - Math.min(1, 0.8 * dt);
     // Tyres kill most sideways slide each step.
-    const side = { x: lv.x - fx * (lv.x * fx + lv.z * fz), z: lv.z - fz * (lv.x * fx + lv.z * fz) };
-    v.body.setLinvel({ x: fx * speed + side.x * 0.8, y: lv.y, z: fz * speed + side.z * 0.8 }, true);
+    const along = lv.x * fx + lv.z * fz;
+    const sideX = lv.x - fx * along;
+    const sideZ = lv.z - fz * along;
+    v.body.setLinvel({ x: fx * speed + sideX * 0.8, y: lv.y, z: fz * speed + sideZ * 0.8 }, true);
+    const rate = (!steer || steer * v.steerAmt < 0 ? DRIVE_STEER_BACK : DRIVE_STEER_IN) * dt;
+    v.steerAmt += THREE.MathUtils.clamp(steer - v.steerAmt, -rate, rate);
     const grip = Math.min(1, Math.abs(speed) / 4);
-    v.body.setAngvel({ x: 0, y: steer * h.turn * grip * Math.sign(speed || 1), z: 0 }, true);
+    const yawRate = Math.min(h.turn, DRIVE_GRIP / Math.max(Math.abs(speed), 1));
+    v.body.setAngvel({ x: 0, y: v.steerAmt * yawRate * grip * Math.sign(speed || 1), z: 0 }, true);
   }
 
   /** Pull the driver out: they run away from the vehicle, shouting. */
@@ -989,6 +1046,7 @@ const DRIVER_LINES = ['Dei! En vandi! Thirudan, thirudan!', 'Aiyo! Police-a koop
 function seatDriver(asset: CharacterAsset, parent: THREE.Group, pose: RiderPose) {
   const body = cloneSkinned(asset.scene);
   const root = new THREE.Group();
+  skipWhenHidden(root);
   root.add(body);
   root.scale.setScalar(0.95);
   parent.add(root);

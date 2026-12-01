@@ -131,7 +131,7 @@ export class Meal {
       this.player.walkTo(this.standSpot.clone());
       this.go('approach');
     } else {
-      this.player.setAway(true);
+      // Standing snack: stay on your capsule (still a body traffic and people react to).
       this.player.animator.play('idle', { fade: 0.2 });
       this.handFood.visible = true;
       this.ik = true;

@@ -84,17 +84,26 @@ export class Economy {
     return n;
   }
 
-  /** To get a seized auto back: the overdue days plus his penalty. */
-  get redeemCost() {
-    return this.missedDays * DAILY_DUE + SEIZE_PENALTY;
+  /** The overdue amount (never more than is still owed) that redeeming takes off the loan. */
+  private get overdue() {
+    return Math.min(this.missedDays * DAILY_DUE, Math.max(0, this.loan));
   }
 
-  /** Pay to get the auto back. The overdue part goes off the loan; the penalty doesn't. */
+  /** To get a seized auto back: the overdue days plus his penalty. */
+  get redeemCost() {
+    return this.overdue + SEIZE_PENALTY;
+  }
+
+  /**
+   * Pay to get the auto back: the overdue part goes off the loan, the penalty doesn't. Paid from
+   * cash, then the bank; if that falls short he adds the rest to the kadan (without the auto
+   * you can't earn, so refusing would leave you stuck for good). False if it isn't seized.
+   */
   redeem() {
-    if (!this.seized || this.cash < this.redeemCost) return false;
-    const overdue = Math.min(this.missedDays * DAILY_DUE, this.loan);
-    this.cash -= this.redeemCost;
-    this.loan -= overdue;
+    if (!this.seized) return false;
+    const cost = this.redeemCost;
+    this.loan -= this.overdue;
+    this.charge(cost);
     this.paidToday = DAILY_DUE; // today's counts as settled
     this.missedDays = 0;
     this.seized = false;
@@ -123,12 +132,15 @@ export class Economy {
   /**
    * Call with the current (IST) day number. On a new day, settles yesterday: returns
    * 'missed' if the daily amount wasn't paid, 'ok' if it was, null if the day hasn't changed.
+   * collect = false once the RC book is yours (Chapter 2 on): any kadan left (fines you couldn't
+   * cover) is a plain debt with no daily due and no seizure.
    */
-  tickDay(day: number): 'missed' | 'ok' | null {
+  tickDay(day: number, collect = true): 'missed' | 'ok' | null {
     if (this.day === null) this.day = day;
     if (day === this.day) return null;
-    const missed = this.dueToday > 0;
-    this.missedDays = missed ? this.missedDays + 1 : 0;
+    // While he has the auto there's nothing to earn with: the overdue stops growing.
+    const missed = collect && !this.seized && this.dueToday > 0;
+    this.missedDays = !collect ? 0 : this.seized ? this.missedDays : missed ? this.missedDays + 1 : 0;
     if (this.missedDays >= SEIZE_AFTER && this.loan > 0) this.seized = true;
     this.day = day;
     this.earnedToday = 0;
