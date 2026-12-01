@@ -7,6 +7,7 @@ export interface PlayOptions {
   then?: string; // with once: clip to crossfade to when this one finishes (wave -> idle)
   startAt?: number; // seconds into the clip
   fade?: number;
+  restart?: boolean; // already playing: start it again (a second punch = a second flinch)
 }
 
 /**
@@ -38,7 +39,15 @@ export class Animator {
   /** Crossfade to a clip. No-op if it is already playing. */
   play(name: string, opts: PlayOptions = {}) {
     const next = this.actions.get(name);
-    if (!next || next === this.current) return;
+    if (!next) return;
+    if (next === this.current) {
+      if (!opts.restart) return;
+      next.reset();
+      next.time = opts.startAt ?? 0;
+      next.play();
+      this.then = opts.then ?? '';
+      return;
+    }
     if (this.loco) {
       // Leaving the walk/run blend: fade both cycles out together.
       const fade = opts.fade ?? DEFAULT_FADE;

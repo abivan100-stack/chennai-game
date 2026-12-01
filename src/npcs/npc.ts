@@ -231,7 +231,7 @@ export class Npc {
     this.scoldCooldown = SCOLD_COOLDOWN;
     this.busy = SCOLD_SECONDS;
     if (this.seated) this.animator.play('sit_talk', { fade: 0.2 }); // tells you off without getting up
-    else this.animator.play('hit', { once: true, then: 'idle', fade: 0.1 });
+    else this.animator.play('hit', { once: true, then: 'idle', fade: 0.1, restart: true });
     this.animator.setSpeed(1);
     return nextLine(lines, Math.floor(Math.random() * lines.length));
   }
@@ -244,6 +244,10 @@ export class Npc {
   struck(move: 'punch' | 'swing' | 'kick', lines: readonly string[]) {
     this.hits++;
     const away = this.toPlayer.lengthSq() > 0 ? this.toPlayer.clone().normalize().negate() : new THREE.Vector3();
+    if (this.downT > 0) {
+      // Already down: they stay down and just shout (a flinch clip would stand them straight back up).
+      return nextLine(lines, Math.floor(Math.random() * lines.length));
+    }
     if (this.seated) {
       // Hit while sitting: no knock-back, no getting up to fight; they just shout from the seat.
       this.scoldCooldown = 0;
