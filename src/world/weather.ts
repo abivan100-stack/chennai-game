@@ -139,6 +139,13 @@ export class Weather {
     this.floors[i] = floor;
     // Rain can't start below a roof: under cover, drops are born on the roof and die at once.
     const y = Math.max(around.y + Math.random() * top, floor);
-    this.positions.set([x, y, z, x + 0.03, y + 0.6, z], o);
+    // Written in place (no array per drop: ~2,000 drops reset a second in heavy rain).
+    const p = this.positions;
+    p[o] = x;
+    p[o + 1] = y;
+    p[o + 2] = z;
+    p[o + 3] = x + 0.03;
+    p[o + 4] = y + 0.6;
+    p[o + 5] = z;
   }
 }

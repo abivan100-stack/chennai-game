@@ -576,6 +576,7 @@ async function main() {
   let lastAutoSpeed = 0;
   let crashCooldown = 0;
   let ramCooldown = 0;
+  const pushers: RAPIER.Collider[] = [];
   let lastStars = 0; // wanted level last frame (new stars re-centre the search circle)
   let lastOwnSpeed = 0;
   let ownFuelWarned = false;
@@ -1492,7 +1493,11 @@ async function main() {
       police.step();
       const yoursVel = stolen ? stolen.body.linvel() : ride.driving ? auto.body.linvel() : null; // before the bounce
       world.step();
-      traffic.afterStep(world, [auto.collider, player.collider, ...police.jeepColliders, ...(stolen ? [stolen.collider] : [])], stolen ? stolen.collider : ride.driving ? auto.collider : null, yoursVel);
+      // What shoves traffic about (reused array: this runs every physics step).
+      pushers.length = 0;
+      pushers.push(auto.collider, player.collider, ...police.jeepColliders);
+      if (stolen) pushers.push(stolen.collider);
+      traffic.afterStep(world, pushers, stolen ? stolen.collider : ride.driving ? auto.collider : null, yoursVel);
       police.afterStep(PHYSICS_STEP);
       // Ramming the police jeep is an attack on the police.
       // Contact is reported every step while touching, so once per RAM_COOLDOWN, and only when you

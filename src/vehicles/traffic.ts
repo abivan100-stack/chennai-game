@@ -93,6 +93,8 @@ export const SPEC: Record<Kind, { speed: number; length: number; width: number; 
 const KNOCK_SECONDS = 2.5;
 /** m/s of relative speed for a limp (shoved) vehicle to knock another one limp too. */
 const LIMP_PASS_SPEED = 1;
+/** Where the vehicle you drive feels for the ground: nose, middle, tail (fraction of its length). */
+const GROUND_SAMPLES = [-0.4, 0, 0.4];
 const STEER_GAIN = 5; // yaw rate per radian of heading error
 const GRIP = 0.25; // fraction of the velocity error corrected per step (tyre grip)
 
@@ -772,8 +774,12 @@ export class Traffic {
    * After each world.step(): anything touching a pusher (the player, the player's auto) or an
    * already-shoved vehicle goes limp too. Records poses for interpolation.
    */
+  private readonly limp = new Set<RAPIER.Collider>(); // reused every physics step
+
   afterStep(world: RAPIER.World, pushers: RAPIER.Collider[], yours: RAPIER.Collider | null = null, yoursVel: { x: number; z: number } | null = null) {
-    const limp = new Set(this.vehicles.filter((v) => v.knocked > 0).map((v) => v.collider));
+    const limp = this.limp;
+    limp.clear();
+    for (const v of this.vehicles) if (v.knocked > 0) limp.add(v.collider);
     for (const veh of this.vehicles) {
       world.contactPairsWith(veh.collider, (other) => {
         const byPlayer = pushers.includes(other);
@@ -950,8 +956,11 @@ export class Traffic {
     let top = 0;
     // The highest ground under the nose, middle and tail (so the front climbs the kerb first).
     const f = this.dir.set(0, 0, 1).applyQuaternion(v.group.quaternion);
-    for (const k of [-0.4, 0, 0.4]) {
-      this.groundRay.origin = { x: t.x + f.x * SPEC[v.kind].length * k, y: t.y + 0.6, z: t.z + f.z * SPEC[v.kind].length * k };
+    const o = this.groundRay.origin; // written in place: this runs every physics step
+    for (const k of GROUND_SAMPLES) {
+      o.x = t.x + f.x * SPEC[v.kind].length * k;
+      o.y = t.y + 0.6;
+      o.z = t.z + f.z * SPEC[v.kind].length * k;
       const hit = this.world.castRay(this.groundRay, 0.9, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
       if (hit) top = Math.max(top, t.y + 0.6 - hit.timeOfImpact);
     }
@@ -979,8 +988,10 @@ export class Traffic {
     else if (throttle < 0) speed = speed > 0.3 ? speed - h.accel * 2 * dt : Math.max(-5, speed - h.accel * 0.7 * dt);
     else speed *= 1 - Math.min(1, 0.8 * dt);
     // Tyres kill most sideways slide each step.
-    const side = { x: lv.x - fx * (lv.x * fx + lv.z * fz), z: lv.z - fz * (lv.x * fx + lv.z * fz) };
-    v.body.setLinvel({ x: fx * speed + side.x * 0.8, y: lv.y, z: fz * speed + side.z * 0.8 }, true);
+    const along = lv.x * fx + lv.z * fz;
+    const sideX = lv.x - fx * along;
+    const sideZ = lv.z - fz * along;
+    v.body.setLinvel({ x: fx * speed + sideX * 0.8, y: lv.y, z: fz * speed + sideZ * 0.8 }, true);
     const rate = (!steer || steer * v.steerAmt < 0 ? DRIVE_STEER_BACK : DRIVE_STEER_IN) * dt;
     v.steerAmt += THREE.MathUtils.clamp(steer - v.steerAmt, -rate, rate);
     const grip = Math.min(1, Math.abs(speed) / 4);

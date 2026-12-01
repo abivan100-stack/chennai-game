@@ -224,9 +224,11 @@ export class Police {
   }
 
   /** Jeep colliders (for "you rammed the police"). */
-  get jeepColliders() {
-    return this.units.map((u) => u.collider);
+  /** The jeeps' colliders (fixed set; read every physics step and by every sight ray, so built once). */
+  get jeepColliders(): readonly RAPIER.Collider[] {
+    return (this.jeeps ??= this.units.map((u) => u.collider));
   }
+  private jeeps: RAPIER.Collider[] | null = null;
 
   /** Minimap blips: jeeps on duty and officers on foot. */
   blips() {
@@ -587,15 +589,26 @@ export class Police {
   }
 
   /** Clear line from `from` (at chest height `h`) to the player, ignoring people and the player's vehicle. */
+  private readonly seeDir = new THREE.Vector3();
+  private readonly seeRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  private readonly notJeep = (c: RAPIER.Collider) => !this.jeepColliders.includes(c);
+
   private canSee(from: THREE.Vector3, h: number, ctx: PoliceContext) {
+    // Scratch vectors and one ray, reused: this runs for every unit and officer every frame.
     const a = this.tmp.set(from.x, h, from.z);
-    const b = new THREE.Vector3(ctx.player.x, ctx.vehicle ? 1.2 : ctx.player.y + 0.5, ctx.player.z);
-    const dir = b.clone().sub(a);
+    const dir = this.seeDir.set(ctx.player.x, ctx.vehicle ? 1.2 : ctx.player.y + 0.5, ctx.player.z).sub(a);
     const len = dir.length();
     if (len < 1) return true;
     dir.divideScalar(len);
+    const ray = this.seeRay;
+    ray.origin.x = a.x;
+    ray.origin.y = a.y;
+    ray.origin.z = a.z;
+    ray.dir.x = dir.x;
+    ray.dir.y = dir.y;
+    ray.dir.z = dir.z;
     // Right up to you: a wall you're pressed against must still block (you are kinematic, not hit).
-    const hit = this.world.castRay(new RAPIER.Ray(a, dir), len - 0.2, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, ctx.vehicle ?? undefined, undefined, (c) => !this.jeepColliders.includes(c));
+    const hit = this.world.castRay(ray, len - 0.2, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, ctx.vehicle ?? undefined, undefined, this.notJeep);
     return hit === null;
   }
 

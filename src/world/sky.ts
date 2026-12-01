@@ -48,6 +48,7 @@ export class DayNight {
   private readonly sky = new Sky();
   private readonly nightSky: NightSky;
   private readonly moonDir = new THREE.Vector3();
+  private readonly rainFog = new THREE.Color(); // scratch, every frame
   /** For the reflection baker (skyDome.EnvBaker). */
   readonly skyState: SkyState = { day: 1, dusk: 0, cloud: 0, rain: 0, sunDir: new THREE.Vector3(0, 1, 0) };
   private readonly fog = new THREE.Fog(0xffffff, 50, 170);
@@ -159,7 +160,7 @@ export class DayNight {
 
     this.fog.color.lerpColors(NIGHT_FOG, DAY_FOG, day).lerp(DUSK_FOG, dusk * 0.6);
     // Rain: grey, closer fog.
-    this.fog.color.lerp(RAIN_FOG.clone().multiplyScalar(0.3 + 0.7 * day), this.rain * 0.7);
+    this.fog.color.lerp(this.rainFog.copy(RAIN_FOG).multiplyScalar(0.3 + 0.7 * day), this.rain * 0.7);
     this.fog.near = 50 - 35 * this.rain;
     this.fog.far = 170 - 90 * this.rain;
 
