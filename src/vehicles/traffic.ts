@@ -442,6 +442,8 @@ export class Traffic {
     }
   }
   private ambientCheck = 0;
+  /** Ids only count up: vehicles.length repeats one after setFleet removes a unit (tie-breaks need them unique). */
+  private nextId = 0;
   /** Blocks with a road on every side, away from the river: loops traffic can drive round. */
   private readonly streetBlocks = blocks().filter((b) => b.kind !== 'beach' && b.road.w && b.road.e && b.road.n && b.road.s && !(b.z0 < RIVER.z1 + 10 && b.z1 > RIVER.z0 - 10));
 
@@ -529,7 +531,7 @@ export class Traffic {
     const veh: Vehicle = {
       kind, mode: 'ai', driver, lights, ctl: { throttle: 0, steer: 0, brake: false }, steerAmt: 0,
       group, wheels: wheelMeshes, wheelR, body, path, s: s0, v: sp.speed, blockedFor: 0, honkIn: 0,
-      collider, target: sp.speed, knocked: 0, held: false, id: this.vehicles.length, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
+      collider, target: sp.speed, knocked: 0, held: false, id: this.nextId++, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
       prevPos: this.pos.clone(), currPos: this.pos.clone(), prevRot: rot.clone(), currRot: rot.clone(),
     };
     skipWhenHidden(group); // hidden: skip its parts' (and driver's bones') matrices
