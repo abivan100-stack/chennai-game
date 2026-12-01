@@ -338,7 +338,14 @@ export class Crowd {
   }
 
   /** Move far-away ambient walkers onto pavements round the player. */
+  private readonly nearIdx: number[] = []; // reused: present NPCs within draw range of the player
+
   private recycleAmbient(playerPos: THREE.Vector3, view: THREE.Vector3 | null) {
+    // A new spot is at most AMBIENT_RING[1] from the player, so anyone within MIN_GAP of it is
+    // within DRAW_RADIUS (dist is finite): check spacing against those few, not all NPCs.
+    const near = this.nearIdx;
+    near.length = 0;
+    for (let j = 0; j < this.npcs.length; j++) if (this.present[j] && this.dist[j] !== Infinity) near.push(j);
     for (const idx of this.ambient) {
       if (!this.present[idx]) continue;
       const npc = this.npcs[idx];
@@ -354,9 +361,9 @@ export class Crowd {
         const at = along(path, Math.random());
         const d = Math.hypot(at.x - playerPos.x, at.z - playerPos.z);
         if (d < AMBIENT_RING[0] || d > AMBIENT_RING[1]) continue;
-        if (this.npcs.some((o, j) => j !== idx && this.present[j] && Math.hypot(o.root.position.x - at.x, o.root.position.z - at.z) < MIN_GAP)) continue;
-        this.ambientBlock.set(idx, b);
+        if (near.some((j) => j !== idx && Math.hypot(this.npcs[j].root.position.x - at.x, this.npcs[j].root.position.z - at.z) < MIN_GAP)) continue;
         if (view && d < AMBIENT_HIDDEN_WITHIN && ((at.x - playerPos.x) * view.x + (at.z - playerPos.z) * view.z) / d > 0.2) continue; // in view
+        this.ambientBlock.set(idx, b); // only once it really moves there (per-block counts stay true)
         npc.reroute(path, at);
         break;
       }
