@@ -82,7 +82,11 @@ export class Npc {
   private lineIndex = Math.floor(Math.random() * GREETINGS.length);
   private readonly toPlayer = new THREE.Vector3();
 
+  private readonly world: RAPIER.World;
+  private static readonly knockRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+
   constructor(scene: THREE.Scene, world: RAPIER.World, asset: CharacterAsset, opts: NpcOptions) {
+    this.world = world;
     this.name = opts.name;
     const body = cloneSkinned(asset.scene);
     // Mixamo bodies: their own clothes colours, skin, hair, build and face bits (look.ts).
@@ -256,13 +260,29 @@ export class Npc {
     if (move === 'kick') {
       this.downT = KNOCKDOWN_SECONDS;
       this.busy = KNOCKDOWN_SECONDS + 0.6;
-      this.knock.copy(away).multiplyScalar(KNOCK.kick);
+      this.setKnock(away, KNOCK.kick);
       this.animator.play('fall', { once: true, fade: 0.08 });
       return nextLine(lines, Math.floor(Math.random() * lines.length));
     }
-    this.knock.copy(away).multiplyScalar(KNOCK[move]);
+    this.setKnock(away, KNOCK[move]);
     this.scoldCooldown = 0;
     return this.scold(lines);
+  }
+
+  /**
+   * Knock-back along `dir` (unit, on the ground) starting at `speed`; the slide (speed /
+   * KNOCK_DECAY metres) is cut short at any wall or vehicle behind them, so nobody ends up inside one.
+   */
+  private setKnock(dir: THREE.Vector3, speed: number) {
+    if (dir.lengthSq() === 0) return void this.knock.set(0, 0, 0); // hit from exactly where they stand
+    const p = this.root.position;
+    const ray = Npc.knockRay;
+    ray.origin = { x: p.x, y: p.y + 1, z: p.z };
+    ray.dir = { x: dir.x, y: 0, z: dir.z };
+    const slide = speed / KNOCK_DECAY;
+    const hit = this.world.castRay(ray, slide + RADIUS, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+    const room = hit ? Math.max(0, hit.timeOfImpact - RADIUS) : slide;
+    this.knock.copy(dir).multiplyScalar(speed * (room / slide));
   }
 
   /** Damage dealt to the player this frame (when fighting back). */

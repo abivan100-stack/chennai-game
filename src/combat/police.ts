@@ -257,7 +257,10 @@ export class Police {
     // Knocked back a little, away from the player.
     const p = o.root.position;
     const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
-    const push = move === 'punch' ? 0.25 : 0.5;
+    let push = move === 'punch' ? 0.25 : 0.5;
+    // Not through a wall or a vehicle behind them.
+    const wall = this.world.castRay(new RAPIER.Ray({ x: p.x, y: p.y + 1, z: p.z }, { x: (p.x - from.x) / d, y: 0, z: (p.z - from.z) / d }), push + 0.4, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+    if (wall) push = Math.max(0, wall.timeOfImpact - 0.4);
     p.x += ((p.x - from.x) / d) * push;
     p.z += ((p.z - from.z) / d) * push;
     o.anim.play('idle', { fade: 0 }); // restart the reaction clip even if it's already playing
