@@ -1466,7 +1466,8 @@ async function main() {
     if (input.wasPressed('KeyR')) weather.cycleOverride();
     // Traffic stops for the player and the player's auto (and honks at them).
     traffic.update(dt, [
-      { x: auto.group.position.x, z: auto.group.position.z, honk: ride.phase !== 'onFoot', player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z },
+      // (Not while Kandasamy has it: hidden and without a body, traffic would stop for empty road.)
+      ...(auto.body.isEnabled() ? [{ x: auto.group.position.x, z: auto.group.position.z, honk: ride.phase !== 'onFoot', player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z }] : []),
       // You on foot (eating at a stool counts: 'away' from the controller, but still standing there).
       ...(!stolen && ride.phase === 'onFoot' ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
     ]);
