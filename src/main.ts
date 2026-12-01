@@ -629,7 +629,8 @@ async function main() {
   type Officer = ReturnType<typeof police.officersOut>[number];
   /** Everyone the player can hit: pedestrians and officers on foot (built only mid-attack). */
   const meleeTargets = (): Target<Npc | Officer>[] => [
-    ...crowd.npcs.map((npc) => ({ p: npc.root.position, ref: npc })),
+    // Only people who are actually there (off-hours ones keep their spot, hidden).
+    ...crowd.npcs.filter((npc) => npc.root.visible).map((npc) => ({ p: npc.root.position, ref: npc })),
     ...police.officersOut().map((o) => ({ p: o.root.position, ref: o })),
   ];
   let hitStop = 0;
@@ -1818,6 +1819,7 @@ async function main() {
       let near: (typeof crowd.npcs)[number] | null = null;
       let nearD = HORN_HEARD;
       for (const n of crowd.npcs) {
+        if (!n.root.visible) continue; // off the street at this hour
         const d = n.root.position.distanceTo(vPos);
         if (d < nearD) {
           near = n;
