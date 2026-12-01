@@ -22,7 +22,7 @@ const SWIVEL_SECONDS = 0.5;
 const HOP_OUT_SECONDS = 0.6;
 const LEAVE_SECONDS = 3.5;
 const CHATTER_EVERY = 14; // s between passenger remarks while riding
-const BUMP_DECEL = 3.5; // m/s lost in one frame = a bump the passenger feels
+const BUMP_DECEL = 3.5; // m/s lost in one physics step (1/60 s) = a bump the passenger feels
 
 /**
  * The vehicle the ride app runs in: the auto by default, or a vehicle you own. Passengers sit at
@@ -300,6 +300,20 @@ export class TaxiJobs {
     return true;
   }
 
+  /**
+   * Once per fixed physics step (60 Hz): a sudden loss of speed = the passenger got thrown about
+   * (VIPs mind). Per step, not per frame, so it doesn't depend on the frame rate.
+   */
+  step() {
+    const speed = Math.abs(this.carrier.speed());
+    if (this.phase === 'riding' && this.lastSpeed - speed > this.bumpDecel) {
+      this.bumps++;
+      if (this.kind === 'vip') this.onSay(this.name, rand(VIP_BUMP));
+      if (this.story?.lines.bump) this.onSay(this.name, rand(this.story.lines.bump));
+    }
+    this.lastSpeed = speed;
+  }
+
   update(dt: number, driving: boolean) {
     if (this.phase === 'off') return;
     this.t += dt;
@@ -314,13 +328,6 @@ export class TaxiJobs {
     this.animator?.update(dt);
     const speed = Math.abs(this.carrier.speed());
     const stopped = driving && speed < STOP_SPEED;
-    // A sudden loss of speed = the passenger got thrown about (VIPs mind).
-    if (this.phase === 'riding' && this.lastSpeed - speed > this.bumpDecel) {
-      this.bumps++;
-      if (this.kind === 'vip') this.onSay(this.name, rand(VIP_BUMP));
-      if (this.story?.lines.bump) this.onSay(this.name, rand(this.story.lines.bump));
-    }
-    this.lastSpeed = speed;
     const autoPos = this.carrier.group.position;
 
     switch (this.phase) {

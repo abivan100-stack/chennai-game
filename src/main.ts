@@ -141,7 +141,7 @@ const FLEET_LINES = {
 };
 /** House owner's messages about the rent (Chapter 2). */
 /** m/s lost in one frame while driving that counts as a crash for fragile cargo. */
-const JOLT_DROP = 4;
+const JOLT_DROP = 4; // m/s lost in one physics step = a hard knock for fragile cargo
 const LANDLORD = 'Rajeswari amma (veetu owner)';
 const RENT_LINES = {
   start: 'Thambi, kadan mudinjudhu-nu kelvi patten, santhosham! Ini veedu vaadagai ₹{rent} vaaram vaaram kattanum. (Phone > Wallet)',
@@ -897,6 +897,7 @@ async function main() {
   quests.onSay = (name, line) => hud.say(name, line);
   const heroFeet = new THREE.Vector3();
   let lastVSpeed = 0;
+  let joltPending = false; // a hard knock in one of this frame's physics steps
   /** What the quest runner needs to know about the player this frame. */
   const questCtx = (jolt = false) => ({
     hero: heroFeet.copy(player.position).setY(player.position.y - CAPSULE_LIFT),
@@ -1508,6 +1509,12 @@ async function main() {
         }
       }
       lastAutoSpeed = autoSpeed;
+      // Bumps (passengers) and knocks (fragile cargo) are judged per fixed physics step: per
+      // rendered frame, a slow laptop's long frames added up normal braking into a 'bump'.
+      const vs = stolen ? Math.abs(traffic.speedOf(stolen)) : ride.driving ? autoSpeed : 0;
+      if ((stolen || ride.driving) && lastVSpeed - vs > JOLT_DROP) joltPending = true;
+      lastVSpeed = vs;
+      jobs.step();
       // Your own other vehicles: petrol by distance, dents from sudden stops.
       const own = ownedNow();
       if (own) {
@@ -1691,9 +1698,9 @@ async function main() {
     const drivingAny = ride.driving || !!stolen;
     const vPos = stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
     const vSpeed = stolen ? Math.abs(stolenSpeed) : ride.driving ? Math.abs(auto.speed) : player.speed;
-    // Story quests: a sudden loss of speed while driving = a hard knock (fragile cargo minds).
-    quests.update(dt, questCtx(drivingAny && lastVSpeed - vSpeed > JOLT_DROP));
-    lastVSpeed = drivingAny ? vSpeed : 0;
+    // Story quests: a sudden loss of speed while driving = a hard knock (fragile cargo minds; judged per physics step).
+    quests.update(dt, questCtx(joltPending));
+    joltPending = false;
     auto.speedLimit = flood.slowAt(auto.group.position.x, auto.group.position.z) * upkeep.speedFactor;
     // Your own other vehicles: battered = slower; empty tank = a crawl to the nearest bunk.
     const ownCar = ownedNow();
