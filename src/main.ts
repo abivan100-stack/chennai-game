@@ -1612,7 +1612,8 @@ async function main() {
     });
     if (pev.arresting) hud.setPrompt('🚓 Kai-ya thooku! Run, or be arrested');
     // Getting away: out of the search circle (centred where the police last had you) = they give up.
-    const me = stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
+    // In a hotel dining hall (built off the map) you're still at the hotel as far as the police know.
+    const me = insideHall >= 0 ? hotels.doors[insideHall].at : stolen ? stolen.group.position : ride.driving ? auto.group.position : player.position;
     const copDist = police.blips().reduce((d, b) => Math.min(d, Math.hypot(b.x - me.x, b.z - me.z)), Infinity);
     if (wanted.level > lastStars) wanted.seenAt(me.x, me.z); // new stars: the search starts here
     if (wanted.update(dt, me.x, me.z, copDist)) hud.say(POLICE, ESCAPED_LINE);
