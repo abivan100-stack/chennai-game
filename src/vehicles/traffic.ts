@@ -849,7 +849,8 @@ export class Traffic {
     let best: Vehicle | null = null;
     let bestD = Infinity;
     for (const v of this.vehicles) {
-      if (v.off) continue;
+      // Off duty, or one of your own Anna Travels units at work (taking it = robbing your own driver).
+      if (v.off || this.fleetAutos.includes(v)) continue;
       const d = Math.hypot(v.currPos.x - p.x, v.currPos.z - p.z) - SPEC[v.kind].length / 2;
       if (d < 1.8 && d < bestD && !v.locked) {
         best = v;
