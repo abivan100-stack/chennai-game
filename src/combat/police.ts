@@ -13,7 +13,10 @@ import { SEARCH_RADIUS, MAX_STARS } from './wanted';
 const CHASE_SPEED = 22;
 const CORNER_SPEED = 9;
 const STOP_DIST = 13; // jeep stops and officers get out this close to you
-const REBOARD_DIST = 30; // you got away from the officers on foot: they get back in
+/** Jeep wedged on a kerb this close to you (you're in a park, the temple, on the beach): they get out and come on foot. */
+const FOOT_CHASE_DIST = 45;
+const WEDGED_SECONDS = 1;
+const REBOARD_DIST = 50; // you got away from the officers on foot: they get back in (beyond FOOT_CHASE_DIST, or they'd hop straight back in)
 const SPAWN_DIST = [38, 55]; // dispatched units appear on a road this far from you, out of sight
 /** A unit further than this gets re-dispatched near you: beyond the search circle, so outrunning them works. */
 const DISPATCH_FROM = SEARCH_RADIUS[MAX_STARS] + 30;
@@ -294,7 +297,8 @@ export class Police {
           u.repath = 0.5;
           u.path = route({ x: u.currPos.x, z: u.currPos.z }, { x: ctx.player.x, z: ctx.player.z }, X_LINES, Z_LINES);
         }
-        if (d < STOP_DIST) this.dismount(u);
+        // Off the road the jeep can't reach you: it noses into the kerb and stays there.
+        if (d < STOP_DIST || (d < FOOT_CHASE_DIST && u.stuck > WEDGED_SECONDS)) this.dismount(u);
         return;
       }
       // Officers on foot.
@@ -441,6 +445,7 @@ export class Police {
 
   private dismount(u: Unit) {
     u.state = 'onFoot';
+    u.stuck = 0;
     const side = new THREE.Vector3(1, 0, 0).applyQuaternion(u.currRot);
     u.officers.forEach((o, i) => {
       const s = i === 0 ? 1 : -1;
@@ -461,6 +466,7 @@ export class Police {
   private remount(u: Unit) {
     u.state = 'chase';
     u.repath = 0;
+    u.stuck = 0; // a fresh start, or the old wedge would put them straight back out
     for (const o of u.officers) hide(o);
   }
 
