@@ -1370,8 +1370,10 @@ async function main() {
     if (free && input.wasPressed('KeyF')) {
       if (stolen) {
         if (Math.abs(stolenSpeed) < 3) leaveVehicle();
-      } else if (nearAuto) ride.enter();
-      else if (ride.canExit) ride.exit();
+      } else if (nearAuto) {
+        if (pushing) stopPush(); // let go first: stopping later would wipe the ride's walk to the door
+        ride.enter();
+      } else if (ride.canExit) ride.exit();
       else if (other) takeVehicle(other);
     }
     // Pushing uncle's auto (empty tank): G beside it; W/S push / pull, A/D steer, G to let go.
