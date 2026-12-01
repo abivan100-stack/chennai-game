@@ -24,6 +24,10 @@ const PUSH_ON = 2.5;
 const AI_SPEED = 1.15;
 const PLAYER_TOP = 1.35;
 const PLAYER_ACCEL = 1.25;
+/** Vehicles you drive: sideways pull full steering may ask for (m/s2), so fast turns are wide, not instant spins. */
+const DRIVE_GRIP = 12;
+const DRIVE_STEER_IN = 3.5; // per second: how fast a held key turns the wheel (taps = small corrections)
+const DRIVE_STEER_BACK = 7; // ...and how fast it straightens when let go
 /**
  * Your fault, now and then: when you cut in close in front of a moving vehicle (or stop dead in
  * its lane) it reacts late this often, for LATE_SECONDS, and hits you.
@@ -242,6 +246,8 @@ export interface Vehicle {
   driver: THREE.Group | null;
   lights: THREE.MeshStandardMaterial[];
   ctl: { throttle: number; steer: number; brake: boolean };
+  /** Smoothed steering input (-1..1) while the player drives it. */
+  steerAmt: number;
   group: THREE.Group;
   wheels: THREE.Object3D[];
   wheelR: number;
@@ -516,7 +522,7 @@ export class Traffic {
       body,
     );
     const veh: Vehicle = {
-      kind, mode: 'ai', driver, lights, ctl: { throttle: 0, steer: 0, brake: false },
+      kind, mode: 'ai', driver, lights, ctl: { throttle: 0, steer: 0, brake: false }, steerAmt: 0,
       group, wheels: wheelMeshes, wheelR, body, path, s: s0, v: sp.speed, blockedFor: 0, honkIn: 0,
       collider, target: sp.speed, knocked: 0, id: this.vehicles.length, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
       prevPos: this.pos.clone(), currPos: this.pos.clone(), prevRot: rot.clone(), currRot: rot.clone(),
@@ -917,7 +923,7 @@ export class Traffic {
       const hit = this.world.castRay(this.groundRay, 0.9, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
       if (hit) top = Math.max(top, t.y + 0.6 - hit.timeOfImpact);
     }
-    if (top > 0.45) top = t.y; // a wall, not a step: stay put (the body box stops you)
+    if (top - t.y > 0.45) top = t.y; // a wall, not a step: stay put (the body box stops you)
     v.body.setTranslation({ x: t.x, y: t.y + (top - t.y) * Math.min(1, dt * 12), z: t.z }, true);
   }
 
@@ -938,8 +944,11 @@ export class Traffic {
     // Tyres kill most sideways slide each step.
     const side = { x: lv.x - fx * (lv.x * fx + lv.z * fz), z: lv.z - fz * (lv.x * fx + lv.z * fz) };
     v.body.setLinvel({ x: fx * speed + side.x * 0.8, y: lv.y, z: fz * speed + side.z * 0.8 }, true);
+    const rate = (!steer || steer * v.steerAmt < 0 ? DRIVE_STEER_BACK : DRIVE_STEER_IN) * dt;
+    v.steerAmt += THREE.MathUtils.clamp(steer - v.steerAmt, -rate, rate);
     const grip = Math.min(1, Math.abs(speed) / 4);
-    v.body.setAngvel({ x: 0, y: steer * h.turn * grip * Math.sign(speed || 1), z: 0 }, true);
+    const yawRate = Math.min(h.turn, DRIVE_GRIP / Math.max(Math.abs(speed), 1));
+    v.body.setAngvel({ x: 0, y: v.steerAmt * yawRate * grip * Math.sign(speed || 1), z: 0 }, true);
   }
 
   /** Pull the driver out: they run away from the vehicle, shouting. */

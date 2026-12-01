@@ -347,6 +347,12 @@ async function main() {
   if (offRoad) autoSpot.set(25 - 4.2, 0, -4);
   const auto = new AutoRickshaw(scene, world, autoSpot, saved && !offRoad ? saved.auto.heading : Math.PI);
   const ride = new Ride(player, auto);
+  // Room for a standing person at these feet (getting out of a vehicle), ignoring that vehicle.
+  const EXIT_PROBE = new RAPIER.Capsule(0.45, 0.3);
+  const NO_TURN = { x: 0, y: 0, z: 0, w: 1 };
+  const roomAt = (feet: THREE.Vector3, vehicle: RAPIER.RigidBody) =>
+    !world.intersectionWithShape({ x: feet.x, y: feet.y + 1.0, z: feet.z }, NO_TURN, EXIT_PROBE, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, vehicle);
+  ride.isClear = (feet) => roomAt(feet, auto.body);
   const melee = new Melee(player);
   let health = 100;
   // Homes you own: the rented one (0) from the start; bought ones from the save.
@@ -990,7 +996,16 @@ async function main() {
     if (!stolen) return;
     sound.door();
     const side = new THREE.Vector3(1, 0, 0).applyQuaternion(stolen.group.quaternion);
-    const out = stolen.group.position.clone().addScaledVector(side, SPEC[stolen.kind].width / 2 + 0.8);
+    const gap = SPEC[stolen.kind].width / 2 + 0.8;
+    let out = stolen.group.position.clone().addScaledVector(side, gap);
+    // Right side blocked (wall, parked car)? Get out on the left.
+    if (!roomAt(out, stolen.body)) {
+      const left = stolen.group.position.clone().addScaledVector(side, -gap);
+      if (roomAt(left, stolen.body)) {
+        out = left;
+        side.negate();
+      }
+    }
     out.y += 0.2;
     traffic.release(stolen);
     player.attachModel();

@@ -12,6 +12,8 @@ export const CAPSULE_LIFT = HALF_HEIGHT + RADIUS + SKIN;
 const WALK_SPEED = 2; // m/s
 const RUN_SPEED = 6;
 const JUMP_SPEED = 6;
+const JUMP_BUFFER = 0.15; // s a Space press is remembered, so a press just before landing still jumps
+const COYOTE_TIME = 0.1; // s after walking off an edge you can still jump (presses feel forgiving)
 const GRAVITY = 20; // stronger than 9.81 so jumps feel snappy
 const ACCEL = 10; // higher = reaches target speed faster
 const DECEL = 12;
@@ -57,7 +59,8 @@ export class PlayerController {
   private readonly wish = new THREE.Vector3();
   private grounded = false;
   private moveSpeed = 0; // actual horizontal speed after collisions (drives animation)
-  private jumpQueued = false;
+  private jumpBuffer = 0; // s left on a remembered jump press
+  private sinceGrounded = 0; // s since the feet last touched the ground
   private jumped = false;
   private airTime = 0;
   private walkTarget: THREE.Vector3 | null = null;
@@ -220,7 +223,7 @@ export class PlayerController {
     if (this.wish.lengthSq() > 1) this.wish.normalize();
     const running = this.canRun && (input.isDown('ShiftLeft') || input.isDown('ShiftRight'));
     this.wish.multiplyScalar((running ? RUN_SPEED : WALK_SPEED) * this.speedScale);
-    if (input.wasPressed('Space')) this.jumpQueued = true;
+    if (input.wasPressed('Space')) this.jumpBuffer = JUMP_BUFFER;
     // Attacking or blocking: stand your ground (a kick lunges forward along the facing).
     if (this.actionT > 0 || this.blocking) {
       const l = this.lunge;
@@ -228,7 +231,7 @@ export class PlayerController {
       const yaw = this.mesh.rotation.y;
       const lungeSpeed = l && t >= l.from && t <= l.to ? l.speed : 0;
       this.wish.set(Math.sin(yaw) * lungeSpeed, 0, Math.cos(yaw) * lungeSpeed);
-      this.jumpQueued = false;
+      this.jumpBuffer = 0;
     }
   }
 
@@ -240,17 +243,23 @@ export class PlayerController {
     this.vel.x += (this.wish.x - this.vel.x) * k;
     this.vel.z += (this.wish.z - this.vel.z) * k;
 
-    if (this.jumpQueued && this.grounded) {
+    // A press stays valid briefly (JUMP_BUFFER) and right after an edge (COYOTE_TIME), but only
+    // once per airtime: firing sets sinceGrounded past the window so it can't fire twice.
+    if (this.jumpBuffer > 0 && !this.jumped && (this.grounded || this.sinceGrounded < COYOTE_TIME)) {
       this.vel.y = JUMP_SPEED;
       this.jumped = true;
+      this.jumpBuffer = 0;
+      this.sinceGrounded = COYOTE_TIME;
+    } else {
+      this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     }
-    this.jumpQueued = false;
     this.vel.y -= GRAVITY * dt;
 
     const desiredY = this.vel.y * dt;
     this.ctrl.computeColliderMovement(this.collider, { x: this.vel.x * dt, y: desiredY, z: this.vel.z * dt });
     const move = this.ctrl.computedMovement();
     this.grounded = this.ctrl.computedGrounded();
+    this.sinceGrounded = this.grounded ? 0 : this.sinceGrounded + dt;
     // Smoothed so brushing along a wall doesn't flicker between walk and idle.
     const actual = dt > 0 ? Math.hypot(move.x, move.z) / dt : 0;
     this.moveSpeed += (actual - this.moveSpeed) * (1 - Math.exp(-15 * dt));

@@ -24,6 +24,11 @@ const STEER_BACK = 6; // ...and how fast it straightens when let go
 /** Turn assist: past half steering the auto eases down towards this speed, so it makes the corner with W held. */
 const TURN_SPEED = 6; // m/s
 const TURN_BRAKE = 12;
+/** Tipped past this (local up's y) and nearly stopped for FLIP_RESET s = put back on its wheels. */
+const FLIP_UP = 0.5; // ~60 degrees
+const FLIP_RESET = 1.5;
+const FLIP_LIFT = 0.4; // m dropped back onto the wheels from
+const FALL_Y = -5; // fell out of the world: put it back on the surface
 
 // ---- Geometry / physics layout (model space: ground at y = 0, front = +z) -------------------
 const MASS = 380;
@@ -108,6 +113,8 @@ export class AutoRickshaw {
   private captured = false;
   private throttle = 0;
   private handbrake = true;
+  private flippedFor = 0;
+  private readonly fwd = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, world: RAPIER.World, position: THREE.Vector3, heading = 0) {
     const { headlight, tail, wheels, paint } = buildAutoModel(this.group);
@@ -187,6 +194,7 @@ export class AutoRickshaw {
 
   /** Call before each physics step. */
   update(dt: number) {
+    this.recover(dt);
     const v = this.speed;
     const top = MAX_SPEED * this.speedLimit;
     const rate = (!this.steerInput || this.steerInput * this.steerAmount < 0 ? STEER_BACK : STEER_IN) * dt;
@@ -230,6 +238,22 @@ export class AutoRickshaw {
     this.vehicle.updateVehicle(dt);
   }
 
+  /**
+   * A three-wheeler tips over in a hard turn or a crash, and nothing can push it back: right it
+   * where it lies (like a passer-by would) instead of leaving the player stuck.
+   */
+  private recover(dt: number) {
+    const r = this.body.rotation();
+    const p = this.body.translation();
+    const upY = 1 - 2 * (r.x * r.x + r.z * r.z); // y of the body's local up axis
+    this.flippedFor = upY < FLIP_UP && Math.abs(this.speed) < 2 ? this.flippedFor + dt : 0;
+    if (this.flippedFor > FLIP_RESET || p.y < FALL_Y) {
+      this.flippedFor = 0;
+      const heading = this.heading; // before fwd is reused for the spot below
+      this.placeAt(this.fwd.set(p.x, p.y < FALL_Y ? FLIP_LIFT : p.y - BODY_Y + FLIP_LIFT, p.z), heading);
+    }
+  }
+
   /** Record the body pose after each physics step (for interpolation). */
   capture() {
     this.prevPos.copy(this.currPos);
@@ -271,7 +295,7 @@ export class AutoRickshaw {
 
   /** Heading (yaw) of the auto in world space. */
   get heading() {
-    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
+    const f = this.fwd.set(0, 0, 1).applyQuaternion(this.group.quaternion);
     return Math.atan2(f.x, f.z);
   }
 
