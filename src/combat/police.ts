@@ -506,8 +506,8 @@ export class Police {
       o.anim.update(dt);
       return r;
     }
-    r.arrestDist = d; // only officers on their feet can arrest you
     const see = d < SIGHT && this.canSee(p, 1.45, ctx);
+    r.arrestDist = see ? d : Infinity; // only officers on their feet, with nothing between you, can arrest you
     r.seen = see;
     o.root.rotation.y = Math.atan2(dx, dz);
     const armed = ctx.level >= 2;
@@ -518,11 +518,11 @@ export class Police {
       const before = o.punchT;
       o.punchT += dt;
       const hitAt = o.hook ? HOOK_HIT_AT : MELEE_HIT_AT;
-      if (before < hitAt && o.punchT >= hitAt && d < MELEE_RANGE + 0.3 && !ctx.vehicle) {
+      if (before < hitAt && o.punchT >= hitAt && d < MELEE_RANGE + 0.3 && see && !ctx.vehicle) {
         r.damage = MELEE_DAMAGE * (ctx.blocking ? 0.3 : 1);
       }
       if (o.punchT > MELEE_EVERY * 0.8) o.punchT = -1;
-    } else if (armed && d < MELEE_RANGE && !ctx.vehicle) {
+    } else if (armed && d < MELEE_RANGE && see && !ctx.vehicle) { // (not through a wall: then they come round it)
       // Too close for the gun: fists.
       if (o.punchCooldown <= 0) {
         o.punchCooldown = MELEE_EVERY;
@@ -591,7 +591,8 @@ export class Police {
     const len = dir.length();
     if (len < 1) return true;
     dir.divideScalar(len);
-    const hit = this.world.castRay(new RAPIER.Ray(a, dir), len - 1, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, ctx.vehicle ?? undefined, undefined, (c) => !this.jeepColliders.includes(c));
+    // Right up to you: a wall you're pressed against must still block (you are kinematic, not hit).
+    const hit = this.world.castRay(new RAPIER.Ray(a, dir), len - 0.2, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, undefined, ctx.vehicle ?? undefined, undefined, (c) => !this.jeepColliders.includes(c));
     return hit === null;
   }
 
