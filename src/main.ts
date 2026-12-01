@@ -1538,7 +1538,7 @@ async function main() {
     dayNight.cloud = weather.cloud;
     ground.setWet(weather.rain);
     ground.update(dt);
-    dayNight.update(dt, input.isDown('KeyT'), player.position);
+    dayNight.update(dt, import.meta.env.DEV && input.isDown('KeyT'), player.position); // T = fast-forward, dev only (players could farm daily income)
     scene.environment = envBaker.update(dt, dayNight.skyState); // the dome itself darkens at night
     renderer.toneMappingExposure = EXPOSURE_DAY + (EXPOSURE_NIGHT - EXPOSURE_DAY) * dayNight.night; // eyes adjust at night
     // New IST day: settle the moneylender's daily amount.
