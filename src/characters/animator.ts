@@ -32,6 +32,12 @@ export class Animator {
     });
   }
 
+  /** Done with this character for good: free the mixer's cached bindings / actions. */
+  dispose() {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.mixer.getRoot());
+  }
+
   has(name: string) {
     return this.actions.has(name);
   }

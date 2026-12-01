@@ -835,6 +835,10 @@ export class Traffic {
       f.anim.update(dt);
       if (f.t > FLEE_SECONDS) {
         f.root.removeFromParent();
+        // A clone: geometry and materials are shared, but its skeleton's bone texture (GPU) and
+        // the mixer's cache are its own.
+        f.anim.dispose();
+        f.root.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && (o as THREE.SkinnedMesh).skeleton.dispose());
         this.fleeing.splice(i, 1);
       }
     }
