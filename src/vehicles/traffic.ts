@@ -91,6 +91,8 @@ export const SPEC: Record<Kind, { speed: number; length: number; width: number; 
 };
 /** After a shove, a vehicle goes limp (pure physics) this long, then steers back to its lane. */
 const KNOCK_SECONDS = 2.5;
+/** m/s of relative speed for a limp (shoved) vehicle to knock another one limp too. */
+const LIMP_PASS_SPEED = 1;
 const STEER_GAIN = 5; // yaw rate per radian of heading error
 const GRIP = 0.25; // fraction of the velocity error corrected per step (tyre grip)
 
@@ -713,6 +715,9 @@ export class Traffic {
       const pv = veh.body.linvel();
       veh.pvx = pv.x;
       veh.pvz = pv.z;
+      // Counts down in every mode: a parked or driven vehicle that got knocked must not stay limp
+      // for good (and pass it on to everything that touches it).
+      if (veh.knocked > 0) veh.knocked -= dt;
       if (veh.mode === 'parked' || veh.off) continue; // abandoned: just friction and damping (off duty: not there)
       if (veh.mode === 'player') {
         this.drivePlayer(veh, dt);
@@ -720,7 +725,7 @@ export class Traffic {
         continue;
       }
       if (veh.knocked > 0) {
-        veh.knocked -= dt;
+        veh.v = Math.hypot(pv.x, pv.z); // fresh, so a pile-up that has come to rest counts as stalled
         continue; // let physics push it about
       }
       const t = veh.body.translation();
@@ -758,6 +763,12 @@ export class Traffic {
       world.contactPairsWith(veh.collider, (other) => {
         const byPlayer = pushers.includes(other);
         if (!byPlayer && !limp.has(other)) return;
+        // A limp neighbour only passes it on with a real knock; two resting against each other
+        // would otherwise keep each other limp forever.
+        if (!byPlayer) {
+          const ov = other.parent()!.linvel();
+          if (Math.hypot(veh.pvx - ov.x, veh.pvz - ov.z) < LIMP_PASS_SPEED) return;
+        }
         if (byPlayer && veh.knocked <= 0) {
           this.honk(veh.kind);
           // Vehicle against vehicle: how hard, and whose fault.
@@ -892,6 +903,7 @@ export class Traffic {
   /** Player got out: the vehicle stays where it is. */
   release(v: Vehicle) {
     v.mode = 'parked';
+    v.knocked = 0;
   }
 
   control(v: Vehicle, throttle: number, steer: number, brake: boolean) {
