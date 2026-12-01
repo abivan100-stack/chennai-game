@@ -357,6 +357,17 @@ async function main() {
     !world.intersectionWithShape({ x: feet.x, y: feet.y + 1.0, z: feet.z }, NO_TURN, EXIT_PROBE, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, vehicle);
   ride.isClear = (feet) => roomAt(feet, auto.body);
   const melee = new Melee(player);
+  // A wall (or any static / dynamic solid; people are kinematic) between you and who you swing at.
+  const meleeRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+  melee.blocked = (a, b) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.3) return false;
+    meleeRay.origin = { x: a.x, y: a.y + 1.2, z: a.z }; // chest height: over kerbs and stools
+    meleeRay.dir = { x: dx / len, y: 0, z: dz / len };
+    return world.castRay(meleeRay, len, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS) !== null;
+  };
   let health = 100;
   // Homes you own: the rented one (0) from the start; bought ones from the save.
   const owned = new Set<number>(saved?.homes ?? [0]);

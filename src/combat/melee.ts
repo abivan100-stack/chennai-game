@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { PlayerController } from '../player/controller';
+import { CAPSULE_LIFT, type PlayerController } from '../player/controller';
 
 export type Move = 'punch' | 'swing' | 'kick';
 /** Moves the player can play: the hook is the second blow of a punch chain and lands as a punch. */
@@ -34,6 +34,8 @@ const STEP_IN_TIME = 0.25; // seconds of the wind-up spent stepping towards the 
 const STEP_IN_MAX = 1.3; // metres
 const AIM_RANGE = 3.2; // turn to face the nearest person this close when attacking...
 const AIM_CONE = 0.0; // ...if they're not behind you (cos of the angle off your facing)
+/** Feet more than this apart in height = a different level (lighthouse gallery, a balcony): out of reach. */
+const MAX_LEVEL_DIFF = 1;
 
 /** Someone who can be hit: feet position + whatever main.ts needs to apply the hit. */
 export interface Target<T = unknown> {
@@ -54,6 +56,16 @@ export class Melee {
   private queued: Spec | null = null;
   private audio: AudioContext | null = null;
   private readonly sample = new THREE.Vector3();
+  private readonly feet = new THREE.Vector3();
+  /** A wall between two feet positions? (set by the game: a physics ray) */
+  blocked: (a: THREE.Vector3, b: THREE.Vector3) => boolean = () => false;
+
+  /** Same level and nothing solid in between: fists, feet and the lathi can reach them. */
+  private reachable(p: THREE.Vector3) {
+    const me = this.feet.copy(this.player.position);
+    me.y -= CAPSULE_LIFT;
+    return Math.abs(p.y - me.y) < MAX_LEVEL_DIFF && !this.blocked(me, p);
+  }
 
   constructor(player: PlayerController) {
     this.player = player;
@@ -112,7 +124,7 @@ export class Melee {
     const hits: T[] = [];
     if (p.t >= m.hit[0] && p.t <= m.hit[1] + dt * m.speed) {
       for (const tg of targets()) {
-        if (p.hit.has(tg.ref)) continue;
+        if (p.hit.has(tg.ref) || !this.reachable(tg.p)) continue;
         if (p.move === 'swing' ? this.stickTouches(tg.p) : this.inReach(tg.p, m.reach)) {
           p.hit.add(tg.ref);
           hits.push(tg.ref);
@@ -157,7 +169,7 @@ export class Melee {
       const dx = t.p.x - me.x;
       const dz = t.p.z - me.z;
       const d = Math.hypot(dx, dz);
-      if (d < bestD && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (d || 1) > AIM_CONE) {
+      if (d < bestD && (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (d || 1) > AIM_CONE && this.reachable(t.p)) {
         bestD = d;
         best = t.p;
       }
