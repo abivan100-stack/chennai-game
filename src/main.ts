@@ -79,7 +79,7 @@ import { createFlood } from './world/flood';
 import { MISSION_SEIZED, MSG_REDEEMED, MSG_SEIZED, MSG_SIGNAL_JUMP, RAIN_SURCHARGE, SIGNAL_FINE, TRAFFIC_POLICE } from './missions/data';
 import { Weather } from './world/weather';
 import { Traffic } from './vehicles/traffic';
-import { istTime } from './world/solar';
+import { istDayNumber, istTime, migrateDay } from './world/solar';
 import { nextTurn, route, routeLength, type Pt } from './missions/route';
 import { Police } from './combat/police';
 import { Melee, type Target } from './combat/melee';
@@ -363,10 +363,12 @@ async function main() {
   const storyDone: string[] = [...(saved?.story?.done ?? [])];
   let storyRideIn = 45; // s before the next story ride shows up on the phone
   const rent = new Rent();
-  if (saved?.rent) rent.restore(saved.rent);
+  // Older saves count days by day-of-year (wraps at New Year): convert them to istDayNumber.
+  const dayFix = (d: number) => (saved ? migrateDay(d, saved.gameMs) : d);
+  if (saved?.rent) rent.restore({ ...saved.rent, dueDay: saved.rent.active ? dayFix(saved.rent.dueDay) : saved.rent.dueDay });
   const homesBought = () => [...owned].filter((i) => i !== 0).length;
   const fleet = new Fleet();
-  if (saved?.fleet) fleet.restore(saved.fleet);
+  if (saved?.fleet) fleet.restore({ ...saved.fleet, seen: saved.fleet.seen === null ? null : dayFix(saved.fleet.seen) });
   /** Your hired drivers' vehicles drive round town in the company colour. */
   const showFleet = () => traffic.setFleet(fleet.autos.filter((a) => a.driver).map((a) => (a.kind === 'cab' ? 'taxi' : a.kind === 'van' ? 'van' : 'auto')));
   showFleet();
@@ -382,7 +384,7 @@ async function main() {
   if (rent.evicted) owned.delete(0); // locked out of the rented house until the rent is paid
   homes.homes.forEach((h, i) => h.setOwned(owned.has(i)));
   if (saved) {
-    economy.restore({ ...saved.economy, seized: saved.economy.seized ?? false, savings: saved.economy.savings ?? 0 }); // older saves lack these
+    economy.restore({ ...saved.economy, day: saved.economy.day === null ? null : dayFix(saved.economy.day), seized: saved.economy.seized ?? false, savings: saved.economy.savings ?? 0 }); // older saves lack these
     energy.value = saved.energy;
     sleep.awake = saved.awake ?? 0;
     health = saved.health;
@@ -659,7 +661,7 @@ async function main() {
     newGame: () => newGame(),
     redeem: () => redeemAuto(),
     story: () => ({ chapter: story.chapter, state: storyState() }),
-    rent: () => ({ active: rent.active, owed: rent.owed, evicted: rent.evicted, weekly: RENT, daysLeft: Math.max(0, rent.dueDay - Math.floor(istTime(dayNight.timeMs).day)) }),
+    rent: () => ({ active: rent.active, owed: rent.owed, evicted: rent.evicted, weekly: RENT, daysLeft: Math.max(0, rent.dueDay - istDayNumber(dayNight.timeMs)) }),
     garage: () => ({
       list: mine.map((m) => ({
         name: DEALER_STOCK.find((s) => s.id === m.stock)?.name ?? m.veh.kind,
@@ -1540,7 +1542,7 @@ async function main() {
     scene.environment = envBaker.update(dt, dayNight.skyState); // the dome itself darkens at night
     renderer.toneMappingExposure = EXPOSURE_DAY + (EXPOSURE_NIGHT - EXPOSURE_DAY) * dayNight.night; // eyes adjust at night
     // New IST day: settle the moneylender's daily amount.
-    const today = Math.floor(istTime(dayNight.timeMs).day);
+    const today = istDayNumber(dayNight.timeMs);
     const settled = economy.tickDay(today);
     // Rent (Chapter 2 on, until you own a home).
     if (story.chapter >= 2 && homesBought() === 0 && !rent.active) {
