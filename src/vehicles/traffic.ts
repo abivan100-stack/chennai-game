@@ -263,6 +263,8 @@ export interface Vehicle {
   collider: RAPIER.Collider;
   target: number; // speed we want (set per frame from corners / obstacles)
   knocked: number; // s left of being pushed around
+  /** Stopped for a red light, or queued behind a vehicle that is. */
+  held: boolean;
   id: number;
   /** Body colour it was built with (owned vehicles are saved with it). */
   colour?: number;
@@ -527,7 +529,7 @@ export class Traffic {
     const veh: Vehicle = {
       kind, mode: 'ai', driver, lights, ctl: { throttle: 0, steer: 0, brake: false }, steerAmt: 0,
       group, wheels: wheelMeshes, wheelR, body, path, s: s0, v: sp.speed, blockedFor: 0, honkIn: 0,
-      collider, target: sp.speed, knocked: 0, id: this.vehicles.length, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
+      collider, target: sp.speed, knocked: 0, held: false, id: this.vehicles.length, colour, hx: this.dir.x, hz: this.dir.z, blocker: null, waitVeh: 0, pushOn: 0, stuck: 0, limit: 1, late: 0, sawPlayer: false, pvx: 0, pvz: 0, stalled: 0, tangled: 0, dense: kind === 'ambulance' ? 0 : Math.random(), off: false,
       prevPos: this.pos.clone(), currPos: this.pos.clone(), prevRot: rot.clone(), currRot: rot.clone(),
     };
     skipWhenHidden(group); // hidden: skip its parts' (and driver's bones') matrices
@@ -664,11 +666,6 @@ export class Traffic {
         blocked = obstacles.some((o) => !o.player && inLane(o.x, o.z) >= 0);
       }
       veh.sawPlayer = mine;
-      veh.waitVeh = blocker && veh.v < 0.5 ? veh.waitVeh + dt : 0;
-      if (veh.waitVeh > PATIENCE) {
-        veh.waitVeh = 0;
-        veh.pushOn = PUSH_ON;
-      }
       if (blocked || blocker) target = 0;
       // Traffic lights: stop at the line on red, and on amber unless too close to stop.
       let atSignal = false;
@@ -680,6 +677,14 @@ export class Traffic {
           target = Math.min(target, Math.max(0, (sig.distToStop - 0.8) * 0.9));
           atSignal = true;
         }
+      }
+      // Waiting at a red light, or in the queue behind one, is not a jam: no nosing through the car
+      // ahead, no hopping forward through the junction.
+      veh.held = atSignal || (blocker !== null && blocker.mode === 'ai' && blocker.held);
+      veh.waitVeh = blocker && veh.v < 0.5 && !veh.held ? veh.waitVeh + dt : 0;
+      if (veh.waitVeh > PATIENCE) {
+        veh.waitVeh = 0;
+        veh.pushOn = PUSH_ON;
       }
       veh.target = target * this.slowAt(p.x, p.z);
       // Wedged (wants to go, isn't moving): put it back on its lane a little further on.
@@ -696,7 +701,7 @@ export class Traffic {
       veh.path.at(veh.s, this.pos, this.dir);
       const offLane = Math.hypot(p.x - this.pos.x, p.z - this.pos.z) > 2 || veh.hx * Math.sin(this.headingOf(veh)) + veh.hz * Math.cos(this.headingOf(veh)) < 0.5;
       veh.tangled = offLane && veh.knocked <= 0 ? veh.tangled + dt : 0;
-      veh.stalled = veh.v < 0.3 && !atSignal && !mine ? veh.stalled + dt : 0;
+      veh.stalled = veh.v < 0.3 && !veh.held && !mine ? veh.stalled + dt : 0;
       if (veh.tangled > UNTANGLE_AFTER || veh.stalled > STALL_AFTER) this.relocate(veh, obstacles);
 
       // Chennai rules: if you're in the way, they let you know.
