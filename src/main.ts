@@ -667,7 +667,11 @@ async function main() {
     town: townMap,
     police: () => police.blips(),
     clock: () => dayNight.clockLabel,
-    player: () => ({ x: player.position.x, z: player.position.z, yaw: ride.driving ? auto.heading : player.mesh.rotation.y }),
+    // Same as the minimap: in a dining hall you're shown at the hotel; in a traffic vehicle, its heading.
+    player: () => {
+      const at = insideHall >= 0 ? hotels.doors[insideHall].at : stolen ? stolen.group.position : player.position;
+      return { x: at.x, z: at.z, yaw: ride.driving ? auto.heading : stolen ? traffic.headingOf(stolen) : player.mesh.rotation.y };
+    },
     auto: () => jobs.carrier.group.position as THREE.Vector3,
     guide: () => guide,
     view: () => cam.yaw,
