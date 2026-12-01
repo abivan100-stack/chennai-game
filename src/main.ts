@@ -1120,6 +1120,14 @@ async function main() {
       // Load back up standing beside the vehicle you were in.
       const side = new THREE.Vector3(1, 0, 0).applyQuaternion(inVehicle.group.quaternion);
       p = inVehicle.group.position.clone().addScaledVector(side, 2.2);
+      // That side against a wall or a parked car: the other side (as when getting out).
+      if (!roomAt(p, inVehicle.body)) {
+        const left = inVehicle.group.position.clone().addScaledVector(side, -2.2);
+        if (roomAt(left, inVehicle.body)) {
+          p = left;
+          side.negate();
+        }
+      }
       p.y = CAPSULE_LIFT + 0.3;
       yaw = Math.atan2(side.x, side.z);
     }
