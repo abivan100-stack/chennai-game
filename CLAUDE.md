@@ -322,3 +322,12 @@ Budgets (typical views, measured with F3 at quality **high**, numbers include th
 - Pure logic (no DOM/three) goes in files `scripts/check.ts` can import; add an assert there when adding non-trivial logic.
 - Logs use a bracketed prefix: `[quality]`, `[world]`, …
 - Player-facing text (dialogue, missions) will be Tanglish; keep it in data files, not hard-coded in systems, once missions exist.
+
+## Mandatory agent handoff
+
+Before every implementation or review delegation, the lead/planner must:
+
+- Create a separate, task-specific `agent-handoffs/<task-slug>.md` in this project. Keep it concise and self-contained: goal, acceptance criteria, relevant files and constraints, expected deliverable, and reporting format.
+- Delegate with the handoff path and a short prompt. Do not pass the planner conversation, unrelated history, full logs, or broad repository summaries. Tell the worker to read the handoff and inspect only relevant project files.
+- Give the reviewer the same handoff and current diff; request findings with severity and file/line references, without editing.
+- Use separate handoffs for concurrent tasks, and make each handoff accessible to agents using separate checkouts.
