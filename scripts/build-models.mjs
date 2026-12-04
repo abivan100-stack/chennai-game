@@ -15,8 +15,9 @@ import sharp from 'sharp';
 const SRC = 'assets-source';
 const TMP = 'assets-source/build';
 const OUT = 'public/models';
-const HERO_MAX_TRIS = 20000;
+const HERO_MAX_TRIS = 22000; // the head is kept at full detail (make_hero_mpfb.py reduces the rest)
 const HERO_SKIN_ROUGHNESS = 0.55;
+const HERO_FACE_ROUGHNESS = 0.72; // the stubble face: a 0.55 sheen put a bright streak down the moustache
 const NPC_MAX_TRIS = 8000;
 const TEXTURE_SIZE = 2048; // hero: the one character always close to the camera
 /** ONLY=regex: build just the outputs whose name matches (e.g. ONLY=^npc-mx to redo the Mixamo NPCs). */
@@ -32,13 +33,17 @@ const BLENDER = process.env.BLENDER ?? (existsSync(WIN_BLENDER) ? WIN_BLENDER : 
  */
 const HERO = {
   /**
-   * The hero's body: "Indian Teenager" by Nodeaxis Interactive (Sketchfab, CC-BY; see CREDITS.md),
-   * fitted onto this Mixamo skeleton (src) by fit_to_hero_rig.py, so it plays the clips below.
+   * The hero's body: Dharmendran, built by scripts/blender/make_hero_mpfb.py with MPFB2 (MakeHuman,
+   * CC0 assets; see CREDITS.md) on its Mixamo rig, then fitted onto this Mixamo skeleton (src) by
+   * fit_to_hero_rig.py, so it plays the clips below. Rebuild the FBX first:
+   *   blender -b --python scripts/blender/make_hero_mpfb.py -- assets-source/mpfb/dharmendran
    */
-  body: { fbx: 'sketchfab/indian-teenager/source/indian teenager.fbx', textures: 'sketchfab/indian-teenager/textures', drop: 'eyelash|teeth|cornea' },
+  body: { fbx: 'mpfb/dharmendran/hero.fbx', textures: 'mpfb/dharmendran/textures', drop: 'teeth|cornea', noAim: '(Left|Right)Foot', halfAim: '(Spine[12]?|Neck)' },
   src: 'mixamo/hero.fbx',
   clips: [
-    { name: 'idle', inPlace: true }, // in place: its root motion made the hero drift
+    // in place: its root motion made the hero drift. upright: Mixamo's idle holds the hands in front of
+    // the hips; scripts/blender/upright_clip.py pulls the arms back under the shoulders.
+    { name: 'idle', inPlace: true, upright: true },
     { name: 'idle_stick', inPlace: true }, // Standing Idle: ready stance while holding the lathi
     { name: 'walk', inPlace: true },
     { name: 'run', inPlace: true },
@@ -66,6 +71,10 @@ const HERO = {
     { name: 'hook', inPlace: true }, // Hook Punch: second punch in a chain
     { name: 'sit_talk', inPlace: true }, // Sitting Talking: seated people chatting (NPCs too)
     { name: 'fall', inPlace: true, capLift: true }, // Jumping Down: only its landing (from FALL_LAND_AT) is used, after a long fall
+    // Opening cutscene (src/cutscene/opening.ts).
+    { name: 'sit_cough', inPlace: true }, // Sitting Disapproval: tired old chithappa on the auto's bench
+    { name: 'sad', inPlace: true }, // Sad Idle: the hero alone with the auto
+    { name: 'point', inPlace: true }, // Pointing: Kandasamy setting his terms (NPCs share hero clips)
     // exit_car.fbx (Mixamo "Exiting Car") is in assets-source but unused: it's a 5.8 s car-door
     // swing; getting out of the auto mirrors getting in with stand_up instead.
   ],
@@ -292,7 +301,7 @@ async function finish(doc, name, srcBytes, before, limit) {
   if (want('hero')) {
   const src = `${SRC}/${HERO.body.fbx}`;
   const tmp = `${TMP}/hero.glb`;
-  execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${SRC}/${HERO.body.textures}`, tmp, '--drop', HERO.body.drop, '--normals'], {
+  execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${SRC}/${HERO.body.textures}`, tmp, '--drop', HERO.body.drop, '--normals', ...(HERO.body.noAim ? ['--no-aim', HERO.body.noAim] : []), ...(HERO.body.halfAim ? ['--half-aim', HERO.body.halfAim] : [])], {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   const doc = await io.read(tmp);
@@ -300,7 +309,7 @@ async function finish(doc, name, srcBytes, before, limit) {
   doc.createExtension(KHRMaterialsSpecular).dispose();
   for (const m of doc.getRoot().listMaterials()) {
     // Skin keeps a soft sheen (it reads as skin, not clay); cotton, denim and leather stay matte.
-    m.setMetallicFactor(0).setRoughnessFactor(/Avatar(Head|Body)/.test(m.getName()) ? HERO_SKIN_ROUGHNESS : /Eye/.test(m.getName()) ? 0.15 : 0.9);
+    m.setMetallicFactor(0).setRoughnessFactor(/^head$/.test(m.getName()) ? HERO_FACE_ROUGHNESS : /Avatar(Head|Body)|^body$/.test(m.getName()) ? HERO_SKIN_ROUGHNESS : /Eye|low-poly/.test(m.getName()) ? 0.15 : 0.9);
     if (m.getAlphaMode() !== 'OPAQUE') m.setAlphaMode('MASK').setAlphaCutoff(0.5);
   }
   mergeSkinnedMeshes(doc);
@@ -317,7 +326,11 @@ async function finish(doc, name, srcBytes, before, limit) {
     const csrc = `${SRC}/mixamo/${clip.name}.fbx`;
     const ctmp = `${TMP}/${clip.name}.glb`;
     blender(csrc, ctmp, ['--anim', clip.name, ...(clip.inPlace ? ['--in-place'] : [])]);
+    if (clip.upright) {
+      execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/upright_clip.py', '--', ctmp, ctmp], { stdio: ['ignore', 'ignore', 'inherit'] });
+    }
     const cdoc = await io.read(ctmp);
+    for (const a of cdoc.getRoot().listAnimations()) a.setName(clip.name); // the game finds clips by name
     rotationsOnly(cdoc);
     if (clip.capLift) capHipLift(cdoc);
     await finish(cdoc, clip.name, statSync(csrc).size, stats(cdoc));

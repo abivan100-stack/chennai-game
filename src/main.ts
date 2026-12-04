@@ -8,6 +8,8 @@ import { startLoop } from './core/loop';
 import { QualityManager, SHADOW_MAP_SIZES } from './core/quality';
 import { createRenderer, setRenderScale } from './core/renderer';
 import { PostFx } from './core/post';
+import { Director } from './cutscene/director';
+import { openingScene } from './cutscene/opening';
 import { Profiler } from './ui/profiler';
 import { chunkStaticMeshes } from './world/chunk';
 import { Crowd } from './npcs/crowd';
@@ -24,6 +26,7 @@ import { createGround } from './world/ground';
 import { SIDEWALK_HEIGHT, blocks } from './world/layout';
 import { createProps } from './world/props';
 import { patchLampLight } from './world/lampLight';
+import { setWallWet } from './world/weathering';
 import { DayNight } from './world/sky';
 import { EnvBaker } from './world/skyDome';
 import { createTemple } from './world/temple';
@@ -79,7 +82,7 @@ import { createFlood } from './world/flood';
 import { MISSION_SEIZED, MSG_REDEEMED, MSG_SEIZED, MSG_SIGNAL_JUMP, RAIN_SURCHARGE, SIGNAL_FINE, TRAFFIC_POLICE } from './missions/data';
 import { Weather } from './world/weather';
 import { Traffic } from './vehicles/traffic';
-import { istDayNumber, istTime, migrateDay } from './world/solar';
+import { IST_OFFSET_MS, istDayNumber, istTime, migrateDay } from './world/solar';
 import { nextTurn, route, routeLength, type Pt } from './missions/route';
 import { Police } from './combat/police';
 import { Melee, type Target } from './combat/melee';
@@ -101,6 +104,10 @@ import { createSupermarkets, type Store } from './world/supermarket';
 import { SEA_X, X_LINES, X_ROADS, Z_LINES, streetName } from './world/layout';
 
 const ENTER_RADIUS = 3; // metres from the auto to show "F - Get in"
+/** A new game's clock starts at this IST time (minutes after midnight): dawn, for the opening cutscene. */
+const INTRO_CLOCK_MIN = 6 * 60 + 42;
+/** Pedestrians keep out of this circle (m) round the auto while the opening plays. */
+const INTRO_QUIET_RADIUS = 20;
 /** Pushing the auto by hand: where you walk (auto's own frame: behind it, hands on the back) and how far you can fall behind before you let go. */
 const PUSH_SPOT = new THREE.Vector3(0, 0, -2.05);
 const PUSH_CLIP_SPEED = 1.2; // m/s the Pushing clip's steps are made for
@@ -404,6 +411,10 @@ async function main() {
     health = saved.health;
     dayNight.timeMs = saved.gameMs;
     if (saved.upkeep) Object.assign(upkeep, saved.upkeep);
+  } else {
+    // A new game opens at dawn (the opening cutscene is lit for it), today's date in Chennai.
+    const day = istDayNumber(Date.now());
+    dayNight.timeMs = day * 86400_000 - IST_OFFSET_MS + INTRO_CLOCK_MIN * 60_000;
   }
   /** A traffic vehicle the player took (null = on foot or in uncle's auto). */
   let stolen: Vehicle | null = null;
@@ -1162,6 +1173,25 @@ async function main() {
     location.reload();
   };
   hud.setMission("Find your uncle's auto");
+  // Opening cutscene (new game only): waits on a black screen for the first click (audio needs
+  // one), then plays; it ends with you in the driver's seat.
+  const director = new Director(camera, { focus: (p, range) => post.focus(p, range) });
+  let introPending = !saved;
+  if (introPending) director.hold('Click to begin');
+  const startIntro = () => {
+    if (!introPending) return; // once only
+    introPending = false;
+    crowd.quiet = { x: auto.group.position.x, z: auto.group.position.z, r: INTRO_QUIET_RADIUS }; // passers-by stay out of the shots
+    director.play(openingScene({
+      scene, director, player, ride, auto, cam, sound, npcs: characters.npcs,
+      done: () => {
+        crowd.quiet = null;
+        phone.notify(`🛺 ${jobs.orders.length} ride orders waiting · P - phone`);
+        saveNow();
+      },
+    }));
+  };
+  if (import.meta.env.DEV) Object.assign((window as unknown as { game: object }).game, { director, startIntro });
   console.log(`[world] ${town.count} buildings, ${props.lampCount} lamps, ${props.treeCount} trees, ${crowd.npcs.length} NPCs`);
 
   await renderer.compileAsync(scene, camera); // compile shaders behind the loading screen, not mid-game
@@ -1179,8 +1209,10 @@ async function main() {
     cam.rotate(mouse.x, mouse.y);
 
     // --- Interactions (F: auto / any vehicle, E: talk, 1: stick, click: swing)
-    if (input.wasPressed('Tab')) bigMap.toggle(player.position);
-    const free = downFor <= 0 && !bigMap.isOpen; // the full map takes the keys while it's open
+    if (introPending && document.pointerLockElement) startIntro();
+    const cinema = introPending || director.active; // a cutscene owns the keys
+    if (!cinema && input.wasPressed('Tab')) bigMap.toggle(player.position);
+    const free = downFor <= 0 && !bigMap.isOpen && !cinema; // the full map takes the keys while it's open
     const onFootFree = free && player.onFoot && ride.phase === 'onFoot' && !stolen && !meal.busy;
     const nearAuto = onFootFree && auto.group.visible && auto.isNear(player.position, ENTER_RADIUS);
     const other = onFootFree && !nearAuto ? traffic.enterable(player.position) : null;
@@ -1476,14 +1508,16 @@ async function main() {
       const k = free ? input : NO_INPUT;
       traffic.control(stolen, Number(k.isDown('KeyW')) - Number(k.isDown('KeyS')), Number(k.isDown('KeyA')) - Number(k.isDown('KeyD')), k.isDown('Space'));
     }
-    if (!bigMap.isOpen && input.wasPressed('KeyP')) phone.toggle(); // (under the full map it would open unseen)
-    if (input.wasPressed('KeyR')) weather.cycleOverride();
+    if (!cinema && !bigMap.isOpen && input.wasPressed('KeyP')) phone.toggle(); // (under the full map it would open unseen)
+    if (!cinema && input.wasPressed('KeyR')) weather.cycleOverride();
     // Traffic stops for the player and the player's auto (and honks at them).
     traffic.update(dt, [
       // (Not while Kandasamy has it: hidden and without a body, traffic would stop for empty road.)
       ...(auto.body.isEnabled() ? [{ x: auto.group.position.x, z: auto.group.position.z, honk: ride.phase !== 'onFoot', player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z }] : []),
       // You on foot (eating at a stool counts: 'away' from the controller, but still standing there).
       ...(!stolen && ride.phase === 'onFoot' ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
+      // A cutscene camera standing in the road: nothing drives through the shot.
+      ...(director.active ? [{ x: camera.position.x, z: camera.position.z, honk: false }] : []),
     ]);
     accumulator = Math.min(accumulator + dt, PHYSICS_STEP * MAX_STEPS);
     while (accumulator >= PHYSICS_STEP) {
@@ -1588,11 +1622,13 @@ async function main() {
     } else {
       cam.update(dt, player.position);
     }
+    director.update(dt, input); // a cutscene's camera (or its blend back into the game camera) wins
 
     weather.update(dt, camera.position);
     dayNight.rain = weather.rain;
     dayNight.cloud = weather.cloud;
     ground.setWet(weather.rain);
+    setWallWet(weather.rain);
     ground.update(dt);
     dayNight.update(dt, import.meta.env.DEV && input.isDown('KeyT'), player.position); // T = fast-forward, dev only (players could farm daily income)
     scene.environment = envBaker.update(dt, dayNight.skyState); // the dome itself darkens at night

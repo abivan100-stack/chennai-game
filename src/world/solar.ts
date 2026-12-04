@@ -10,7 +10,7 @@ const LAT = 13.08 * DEG; // Chennai
 const LON = 80.27; // degrees east
 const IST_MERIDIAN = 82.5; // IST is defined on 82.5°E
 /** Asia/Kolkata is a fixed UTC+5:30; India has no daylight saving. */
-const IST_OFFSET_MS = 5.5 * 3600_000;
+export const IST_OFFSET_MS = 5.5 * 3600_000;
 
 /** Fractional day-of-year (Jan 1 00:00 IST = 1.0) and hours (0-24) in IST. */
 export function istTime(ms: number) {

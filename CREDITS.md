@@ -6,7 +6,7 @@ Every third-party asset shipped in `public/models/`. Add a row here whenever you
 
 | Asset | Game file(s) | Author | Source | License |
 |---|---|---|---|---|
-| "Indian Teenager" (the hero's body, fitted onto the Mixamo skeleton; facial blend shapes, eyelashes, teeth, corneas dropped; simplified) | `hero.glb` | Nodeaxis Interactive (ar.jethin) | https://sketchfab.com/3d-models/indian-teenager-b2804b40f671431ca7b5cc53b239175e | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Dharmendran, the hero (built with MPFB2 by scripts/blender/make_hero_mpfb.py: MakeHuman base mesh, Mixamo rig + weights, skin "young caucasian male" retinted with a painted beard, hair "short02", eyebrows "eyebrow001", eyes "low-poly", clothes "male_casualsuit06" retinted, "shoes01"; fitted onto the Mixamo skeleton, simplified) | `hero.glb` | MakeHuman / MPFB2 team | https://static.makehumancommunity.org/mpfb.html (system assets: https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Hero skeleton (Mixamo "Ch42" rig; the source of every hero animation's bind pose) | (in `hero.glb`) | Adobe Mixamo | https://www.mixamo.com | Mixamo terms (as below) |
 | Breathing Idle, Walking, Running, Jumping animations | `idle.glb`, `walk.glb`, `run.glb`, `jump.glb` | Adobe Mixamo | https://www.mixamo.com | Mixamo terms (as above) |
 | Talking, Yelling, Stand To Sit, Sit To Stand, Driving animations | `talk.glb`, `yell.glb`, `sit_down.glb`, `stand_up.glb`, `drive.glb` (talk + yell are also retargeted onto the NPCs at load) | Adobe Mixamo | https://www.mixamo.com | Mixamo terms (as above) |
