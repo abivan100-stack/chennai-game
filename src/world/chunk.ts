@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { plasterDetailTexture } from './textures';
+import { addWeathering } from './weathering';
 
 /**
  * Split big merged static meshes into map chunks so whole chunks off screen (or outside the sun's
@@ -155,6 +156,10 @@ export function chunkStaticMeshes(scene: THREE.Scene) {
   for (const m of removed) scene.remove(m);
   // Painted / concrete surfaces only: bare metal stays clean.
   const detail = plasterDetailTexture();
-  for (const m of shared.values()) if ((m as THREE.MeshStandardMaterial).metalness < 0.5) surfaceDetail(m as THREE.MeshStandardMaterial, detail);
+  for (const m of shared.values()) {
+    if ((m as THREE.MeshStandardMaterial).metalness >= 0.5) continue;
+    surfaceDetail(m as THREE.MeshStandardMaterial, detail);
+    addWeathering(m as THREE.MeshStandardMaterial);
+  }
   console.log(`[perf] ${removed.length} static meshes -> ${made} map-chunk meshes`);
 }

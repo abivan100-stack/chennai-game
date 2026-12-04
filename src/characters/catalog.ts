@@ -25,7 +25,7 @@ const MIXAMO_CLIP_SPEED = { walk: 1.63, run: 5.4 };
 /** Hero (Mixamo): one model file + one file per clip (clip name = file name). */
 const HERO = {
   model: 'hero.glb',
-  clips: ['idle', 'idle_stick', 'walk', 'run', 'jump', 'talk', 'yell', 'sit_down', 'stand_up', 'drive', 'swing', 'punch', 'combo', 'kick', 'block', 'death', 'kneel', 'kneel_idle', 'hit_react', 'sit_idle', 'push', 'hook', 'sit_talk', 'fall', 'pistol_run', 'hit_react2'].map((c) => `${c}.glb`),
+  clips: ['idle', 'idle_stick', 'walk', 'run', 'jump', 'talk', 'yell', 'sit_down', 'stand_up', 'drive', 'swing', 'punch', 'combo', 'kick', 'block', 'death', 'kneel', 'kneel_idle', 'hit_react', 'sit_idle', 'push', 'hook', 'sit_talk', 'fall', 'pistol_run', 'hit_react2', 'sit_cough', 'sad', 'point'].map((c) => `${c}.glb`),
 };
 /** Hero clips baked onto every NPC rig at load: seated / driving poses and the police jab + hook. */
 const SHARED_WITH_NPCS = ['sit_down', 'drive', 'punch', 'sit_idle', 'sit_talk', 'hook'];

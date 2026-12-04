@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { GeoBuilder } from './geo';
-import { BEACH_ROAD, BEACH_X, BOUNDS, RIVER, SIDEWALK_WIDTH, SIDEWALK_HEIGHT, roadHalf, roadSpans, roads, waterRects, type RoadLine } from './layout';
+import { BEACH_ROAD, BEACH_X, BOUNDS, RIVER, X_LINES, Z_LINES, SIDEWALK_WIDTH, SIDEWALK_HEIGHT, roadHalf, roadSpans, roads, waterRects, type RoadLine } from './layout';
 import { tankRect } from './temple';
 import { asphaltTexture, curbTexture, normalMapFor, pavingTexture } from './textures';
 
@@ -209,13 +209,36 @@ const PUDDLE_EDGE = 0.06;
 /** Puddle size: noise cells per metre (lower = bigger puddles). */
 const PUDDLE_SCALE = 0.22;
 
+/**
+ * Dry-road wear, like Chennai roads: sand / dust drifted against the kerbs (SAND_W m wide), big dusty
+ * patches, and darker rectangles of fresh tar where the road was dug up and patched. Rain washes
+ * most of the dust off.
+ */
+const SAND_W = 1.8;
+const SAND = '0.66, 0.56, 0.42';
+const DUST = 0.16;
+const PATCH_CELL = 7; // m: one chance of a tar patch per cell
+const PATCH_CHANCE = 0.09;
+/** GLSL: 0..1, how close p (x, z) is to the edge of the road it is on (junction middles excluded). */
+function roadEdgeGlsl() {
+  const f = (x: number) => x.toFixed(1);
+  const xs = X_LINES.map((c) => `d = ${f(roadHalf('z', c))} - abs( p.x - ${f(c)} ); if ( d > 0.0 ) { inX = 1.0; ex = max( ex, 1.0 - smoothstep( 0.0, ${SAND_W.toFixed(2)}, d ) ); }`);
+  const zs = Z_LINES.map((c) => `d = ${f(roadHalf('x', c))} - abs( p.y - ${f(c)} ); if ( d > 0.0 ) { inZ = 1.0; ez = max( ez, 1.0 - smoothstep( 0.0, ${SAND_W.toFixed(2)}, d ) ); }`);
+  return `float roadEdge( vec2 p ) {
+    float inX = 0.0, inZ = 0.0, ex = 0.0, ez = 0.0, d;
+    ${xs.join('\n    ')}
+    ${zs.join('\n    ')}
+    return max( ex * ( 1.0 - inZ ), ez * ( 1.0 - inX ) );
+  }`;
+}
+
 /** World-position value noise picks the puddles; inside them the road is dark and mirror-smooth. */
 function puddles(m: THREE.MeshStandardMaterial) {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uWet = puddleWet;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPudPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPudPos = position.xz;'); // static mesh at the origin
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPudPos = ( modelMatrix * vec4( position, 1.0 ) ).xz;'); // world x / z (chunks sit at their cell)
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -228,11 +251,24 @@ function puddles(m: THREE.MeshStandardMaterial) {
           f = f * f * ( 3.0 - 2.0 * f );
           return mix( mix( pudHash( i ), pudHash( i + vec2( 1, 0 ) ), f.x ), mix( pudHash( i + vec2( 0, 1 ) ), pudHash( i + vec2( 1, 1 ) ), f.x ), f.y );
         }
-        float pud = 0.0;`,
+        float pud = 0.0;
+        ${roadEdgeGlsl()}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        {
+          vec2 cellP = floor( vPudPos / ${PATCH_CELL.toFixed(1)} );
+          vec2 frP = fract( vPudPos / ${PATCH_CELL.toFixed(1)} );
+          float tarPatch = step( pudHash( cellP + 31.0 ), ${PATCH_CHANCE} )
+            * step( 0.15, frP.x ) * step( frP.x, 0.3 + 0.5 * pudHash( cellP + 5.0 ) )
+            * step( 0.2, frP.y ) * step( frP.y, 0.35 + 0.45 * pudHash( cellP + 9.0 ) );
+          diffuseColor.rgb *= 1.0 - 0.32 * tarPatch;
+          float dry = 1.0 - 0.75 * uWet;
+          float edge = roadEdge( vPudPos ) * ( 0.55 + 0.45 * pudNoise( vPudPos * 1.7 ) );
+          float dust = smoothstep( 0.45, 0.85, pudNoise( vPudPos * 0.06 + 3.0 ) ) * ${DUST} * ( 1.0 - tarPatch );
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${SAND} ), clamp( edge * 0.85 + dust, 0.0, 1.0 ) * dry );
+        }
         if ( uWet > 0.01 ) {
           vec2 q = vPudPos * ${PUDDLE_SCALE.toFixed(3)};
           float n = pudNoise( q ) * 0.65 + pudNoise( q * 2.7 + 17.0 ) * 0.35;

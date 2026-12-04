@@ -361,6 +361,7 @@ export class Crowd {
         const at = along(path, Math.random());
         const d = Math.hypot(at.x - playerPos.x, at.z - playerPos.z);
         if (d < AMBIENT_RING[0] || d > AMBIENT_RING[1]) continue;
+        if (this.quiet && Math.hypot(at.x - this.quiet.x, at.z - this.quiet.z) < this.quiet.r) continue;
         if (near.some((j) => j !== idx && Math.hypot(this.npcs[j].root.position.x - at.x, this.npcs[j].root.position.z - at.z) < MIN_GAP)) continue;
         if (view && d < AMBIENT_HIDDEN_WITHIN && ((at.x - playerPos.x) * view.x + (at.z - playerPos.z) * view.z) / d > 0.2) continue; // in view
         this.ambientBlock.set(idx, b); // only once it really moves there (per-block counts stay true)
@@ -369,6 +370,9 @@ export class Crowd {
       }
     }
   }
+
+  /** A cutscene sets this: pedestrians inside the circle leave (hidden, no collider) until it's cleared. */
+  quiet: { x: number; z: number; r: number } | null = null;
 
   /** inAuto: the player is driving (bigger bump radius, different complaints, no chatting). */
   /** hour: IST game hour (0-24); NPCs only come out during their hours. */
@@ -384,8 +388,11 @@ export class Crowd {
       this.ambientCheck = 0.5;
       this.recycleAmbient(playerPos, view);
     }
+    const q = this.quiet;
     for (const [i, npc] of this.npcs.entries()) {
-      const out = inHours(hour, this.hours[i]);
+      const at = npc.root.position;
+      // A cutscene's stage: nobody in it (they wait, unseen, until it's over).
+      const out = inHours(hour, this.hours[i]) && !(q && Math.hypot(at.x - q.x, at.z - q.z) < q.r);
       if (out !== this.present[i]) {
         this.present[i] = out;
         npc.setPresent(out);

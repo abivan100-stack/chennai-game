@@ -2,7 +2,7 @@ import type { Economy } from '../missions/economy';
 import { DAILY_DUE, LOAN_TOTAL } from '../missions/economy';
 import type { TaxiJobs } from '../missions/jobs';
 import type { Weather } from '../world/weather';
-import { stopPoint } from '../missions/data';
+import { HERO_NAME, stopPoint } from '../missions/data';
 import { MAP_LAND, MAP_PPM, MAP_SEA, drawCrop, drawOverlay, drawPin, drawRoute, mapPx, type Dest, type PoiCat, type TownMap } from './mapArt';
 import { route, routeLength } from '../missions/route';
 import { BOUNDS, X_LINES, Z_LINES } from '../world/layout';
@@ -475,7 +475,8 @@ export class Phone {
         'div',
         { class: 'phone-card' },
         h('b', {}, 'Kadan — Kandasamy'),
-        h('div', {}, `${rupees(economy.loan)} left of ${rupees(LOAN_TOTAL)}`),
+        // Fines can push the loan past the original ₹5,000, so "left of" would read backwards then.
+        h('div', {}, economy.loan > LOAN_TOTAL ? `${rupees(economy.loan)} owed (fines added to the kadan)` : `${rupees(economy.loan)} left of ${rupees(LOAN_TOTAL)}`),
         h('div', { class: 'bar' }, h('div', { style: `width:${paidPct}%` })),
         h('div', { class: economy.dueToday > 0 ? 'due' : 'muted' }, economy.dueToday > 0 ? `Due today: ${rupees(economy.dueToday)}` : "Today's amount paid ✔"),
         h('div', { class: 'phone-row' }, payBtn(`Pay ${rupees(DAILY_DUE)}`, DAILY_DUE), payBtn('Pay all cash', Infinity)),
@@ -500,6 +501,7 @@ export class Phone {
       'div',
       { class: 'phone-card' },
       h('b', {}, '🏦 Mylapore Co-op Bank'),
+      h('div', { class: 'muted' }, `A/c holder: ${HERO_NAME}`),
       h('div', {}, `Savings: ${rupees(economy.savings)}`),
       h('div', { class: 'muted' }, 'Safe from pickpockets; fines come out of it before the kadan grows.'),
       h('div', { class: 'phone-row' }, btn('Deposit all cash', 'deposit', economy.cash, economy.cash > 0), btn('Withdraw ₹500', 'withdraw', 500, economy.savings > 0)),

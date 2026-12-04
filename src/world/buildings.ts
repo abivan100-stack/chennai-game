@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { GeoBuilder } from './geo';
 import { CHEPAUK_LOT, PRESIDENCY_LOT, BESANT, CAFE_LOTS, COMPLEX_LOTS, TIDEL_LOT, LANDMARK_LOTS, BOAT_CLUB_LOT, CAMPUS_LOT, COLLEGE_LOT, DEPOT_LOT, HOSPITAL_LOT, PLACE_LOTS, POLICE_LOT, SERVICE_HUBS, SHOWROOM_LOTS, STORE_LOTS, DEALER_LOT, HOTEL_LOTS, BEACHFRONT_LOTS, HOME_LOTS, TNAGAR, RAIL_LOTS, GUINDY_LOTS, KOYAMBEDU_LOTS, SUPERMARKET_LOTS, WATER_LOTS, blocks } from './layout';
 import { facadeWindowDepth, shopfrontDepth } from './windowDepth';
-import { FACADE_TILE, FACADE_WIN, SHOP_ROWS, SIGN_COUNT, facadeTextures, normalMapFor, shopTextures, signTextures } from './textures';
+import { FACADE_TILE, FACADE_WIN, SHOP_ROWS, SIGN_COUNT, facadeTextures, normalMapFor, shopTextures, signTextures, type FacadeStyle } from './textures';
+import { addWeathering } from './weathering';
 
 const DEPTH = [9, 15];
 const ALLEY_CHANCE = 0.12;
@@ -57,6 +58,24 @@ const CLOTHES = [0xb3261e, 0x1f4e9c, 0xe0a526, 0x2e7d32, 0xf2f2ec, 0x6a2c91, 0xd
 /** A small dish, face tilted up towards the southern sky. */
 const DISH_GEO = new THREE.CylinderGeometry(0.28, 0.24, 0.05, 8).rotateX(1.15);
 const SHEET_BOX = new THREE.BoxGeometry(1, 1, 1);
+/** Rooftops (hash-picked, so the town layout doesn't move): pediments, balustrades, tank stands, towers. */
+const PEDIMENT_CHANCE = 0.3;
+const BALUSTRADE_CHANCE = 0.3;
+const BALUSTER_GAP = 0.32;
+const PLAQUE = new THREE.Color(0xf1ead8);
+const STAND_CHANCE = 0.3;
+const STAND_H = 1.6;
+const TOWER_CHANCE = 0.06;
+const TOWER_H = 9;
+const TOWER = new THREE.Color(0x6e7275);
+/** Tapered 4-sided mast, 1 m tall (scaled), base on y = -0.5. */
+const TOWER_GEO = new THREE.CylinderGeometry(0.12, 0.6, 1, 4, 1);
+/** Plinth band colours (undefined = the wall colour, darker); doors (wood, painted steel). */
+const PLINTH_H = 0.55;
+const PLINTHS = [0x5d5a55, 0x7a3b2e, 0x8a8478, undefined].map((c) => (c === undefined ? undefined : new THREE.Color(c)));
+const DOORS = [0x5a3520, 0x3e2a1c, 0x2f5d7c, 0x6b2a20, 0x2e5b3a].map((c) => new THREE.Color(c));
+const STEP = new THREE.Color(0x9a958b);
+const TANK_LID = new THREE.CylinderGeometry(0.22, 0.4, 0.12, 8, 1, true);
 /**
  * Massing like the real streets: old-town upper floors often hang out over the pavement
  * (CANTILEVER m), taller blocks set their top floor back behind a front terrace (SETBACK m),
@@ -135,7 +154,9 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
   const pick = <T>(arr: readonly T[]) => arr[Math.floor(rand() * arr.length)];
   // The town is split into square tiles, 4 merged meshes each, so the renderer can skip tiles
   // that are off screen (and the shadow pass only draws the tiles near the player).
-  const tiles = new Map<string, { facade: GeoBuilder; shops: GeoBuilder; plain: GeoBuilder; signs: GeoBuilder }>();
+  type Tile = { facades: Map<FacadeStyle, GeoBuilder>; shops: GeoBuilder; plain: GeoBuilder; signs: GeoBuilder };
+  const tiles = new Map<string, Tile>();
+  let tile!: Tile;
   let facade!: GeoBuilder;
   let shops!: GeoBuilder;
   let plain!: GeoBuilder;
@@ -143,8 +164,9 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
   const useTile = (x: number, z: number) => {
     const key = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
     let t = tiles.get(key);
-    if (!t) tiles.set(key, (t = { facade: new GeoBuilder(), shops: new GeoBuilder(), plain: new GeoBuilder(), signs: new GeoBuilder() }));
-    ({ facade, shops, plain, signs } = t);
+    if (!t) tiles.set(key, (t = { facades: new Map(), shops: new GeoBuilder(), plain: new GeoBuilder(), signs: new GeoBuilder() }));
+    tile = t;
+    ({ shops, plain, signs } = t);
   };
   const details = new Map<string, GeoBuilder>();
   let detail!: GeoBuilder;
@@ -209,6 +231,9 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
     const floorH = office ? range(3.4, 3.8) : range(3.0, 3.5);
     const h = groundH + (floors - 1) * floorH;
     const wall = new THREE.Color(pick(office ? COMMERCIAL : flats ? FLAT_PALETTE : PALETTE));
+    const style = facadeStyle(kind, cx, cz);
+    facade = tile.facades.get(style) ?? new GeoBuilder();
+    tile.facades.set(style, facade);
     const fp: Footprint = { cx, cz, w, d, yaw: YAW[facing], color: `#${wall.getHexString()}`, shop: null, shops: [], oldHouse, h };
     footprints.push(fp);
     const m = new THREE.Matrix4().makeRotationY(YAW[facing]).setPosition(cx, 0, cz);
@@ -290,6 +315,15 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
       } else {
         plain.quad(g[0], g[1], g[2], g[3], [[0, 0], [0, 0], [0, 0], [0, 0]], wall, out);
       }
+    }
+    if (noShops && !stilts && !oldHouse) {
+      // Painted plinth band along the foot of the front (hides the splash), and the front door with a step.
+      const plinth = PLINTHS[Math.floor(hr(50) * PLINTHS.length)] ?? wall.clone().multiplyScalar(0.6);
+      box(w + 0.04, PLINTH_H, 0.05, 0, PLINTH_H / 2, hd + 0.025, plinth);
+      const dx = (hr(51) < 0.5 ? -1 : 1) * (hw - 0.62);
+      dbox(1.0, 2.15, 0.06, dx, 1.075, hd + 0.03, DOORS[Math.floor(hr(52) * DOORS.length)]);
+      dbox(1.3, 0.12, 0.08, dx, 2.2, hd + 0.05, light); // lintel
+      dbox(1.3, 0.16, 0.45, dx, 0.08, hd + 0.22, STEP);
     }
     /** Upper floors from y0 to y1 with their front at zf: four facade walls (the tile is 2 floors high). */
     const upper = (y0: number, y1: number, zf: number, v0: number) => {
@@ -422,6 +456,48 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
         const p = P(range(-hw + 1, hw - 1), h + 0.55, range(-hd + 1, roofFront - 1));
         plain.add(TANK_GEO, new THREE.Matrix4().setPosition(p), TANK);
       }
+      // Front parapet: a lighter coping on top; old-town fronts often raise a stepped pediment with
+      // a name / year plaque, or run a balustrade along the top instead of a solid wall.
+      box(w + 0.08, 0.08, pw + 0.12, 0, h + ph + 0.04, roofFront - pw / 2, light);
+      const zp = roofFront - pw / 2;
+      if (kind === 'old' && w >= 5 && hr(40) < PEDIMENT_CHANCE) {
+        const pwid = Math.min(w * 0.45, 4.5);
+        const pht = 0.9 + hr(41) * 0.5;
+        const y0 = h + ph;
+        box(pwid, pht, pw, 0, y0 + pht / 2, zp, wall);
+        box(pwid * 0.62, pht * 0.45, pw + 0.05, 0, y0 + pht * 0.5, zp, PLAQUE);
+        box(pwid * 0.55, 0.25, pw, 0, y0 + pht + 0.125, zp, wall);
+        box(pwid * 0.22, 0.25, pw, 0, y0 + pht + 0.375, zp, wall);
+        box(pwid + 0.1, 0.07, pw + 0.1, 0, y0 + pht, zp, light);
+        for (const sx of [-1, 1]) box(0.32, 0.55, pw + 0.06, sx * (pwid / 2 + 0.16), y0 + 0.275, zp, light); // scroll blocks
+      } else if ((kind === 'old' || house) && hr(42) < BALUSTRADE_CHANCE) {
+        const n = Math.floor((w - 0.4) / BALUSTER_GAP);
+        for (let i = 0; i <= n; i++) dbox(0.09, 0.42, 0.09, -hw + 0.2 + i * BALUSTER_GAP, h + ph + 0.29, zp, light);
+        dbox(w, 0.08, pw + 0.06, 0, h + ph + 0.54, zp, light);
+      }
+      // A Sintex tank on a steel stand at the back of the terrace (pressure for the top floor).
+      if (!office && w > 4.5 && d > 6 && hr(43) < STAND_CHANCE) {
+        const sx = (hr(44) < 0.5 ? -1 : 1) * (hw - 1.2);
+        const sz = -hd + 1.2;
+        const top = h + STAND_H;
+        for (const [px, pz] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) dbox(0.07, STAND_H, 0.07, sx + px, h + STAND_H / 2, sz + pz, PIPE);
+        dbox(1.3, 0.06, 1.3, sx, top, sz, PIPE);
+        const tp = P(sx, top + 0.58, sz);
+        detail.add(TANK_GEO, new THREE.Matrix4().setPosition(tp), TANK);
+        detail.add(TANK_LID, new THREE.Matrix4().setPosition(tp.x, tp.y + 0.6, tp.z), TANK);
+      }
+      // The odd mobile tower on a tall block: tapered mast, three panel antennas, a dish.
+      if ((flats || office) && floors >= 4 && w > 8 && hr(45) < TOWER_CHANCE) {
+        const tx = (hr(46) - 0.5) * (w - 4);
+        const tz = -hd + 3;
+        const base = P(tx, h + TOWER_H / 2, tz);
+        plain.add(TOWER_GEO, new THREE.Matrix4().compose(base, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + Math.PI / 4), new THREE.Vector3(1, TOWER_H, 1)), TOWER);
+        for (let k = 0; k < 3; k++) {
+          const a = (k / 3) * Math.PI * 2;
+          box(0.3, 1.3, 0.12, tx + Math.sin(a) * 0.35, h + TOWER_H - 1.2, tz + Math.cos(a) * 0.35, AC_UNIT);
+        }
+        box(0.08, 0.5, 0.08, tx, h + TOWER_H + 0.25, tz, TOWER);
+      }
       if (!office && floors > 1) {
         const dishes = hr(3) < DISH_CHANCE ? 1 + Math.floor(hr(4) * 3) : 0;
         for (let i = 0; i < dishes; i++) {
@@ -550,16 +626,25 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
     if (road.e) row(za, zb, put('e'), h);
   }
 
-  const fTex = facadeTextures();
   const sTex = shopTextures();
   const lit = (map: THREE.Texture, emissiveMap: THREE.Texture, bump: number) =>
     new THREE.MeshStandardMaterial({ map, emissiveMap, normalMap: normalMapFor(map, bump, BUMP_MIN_EDGE), emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true, roughness: 0.9 });
-  const facadeMat = lit(fTex.map, fTex.emissive, FACADE_BUMP);
+  const facadeMats = new Map<FacadeStyle, THREE.MeshStandardMaterial>();
+  const facadeMat = (style: FacadeStyle) => {
+    let m = facadeMats.get(style);
+    if (!m) {
+      const t = facadeTextures(style);
+      facadeMats.set(style, (m = lit(t.map, t.emissive, FACADE_BUMP)));
+    }
+    return m;
+  };
   const shopMat = lit(sTex.map, sTex.emissive, SHOP_BUMP);
   const signMat = new THREE.MeshStandardMaterial({ map: sign.map, emissiveMap: sign.map, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.6 });
   const plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   for (const t of tiles.values()) {
-    for (const [geo, mat] of [[t.facade, facadeMat], [t.shops, shopMat], [t.plain, plainMat], [t.signs, signMat]] as const) {
+    const parts: [GeoBuilder, THREE.Material][] = [[t.shops, shopMat], [t.plain, plainMat], [t.signs, signMat]];
+    for (const [style, geo] of t.facades) parts.push([geo, facadeMat(style)]);
+    for (const [geo, mat] of parts) {
       if (geo.empty) continue;
       const mesh = new THREE.Mesh(geo.build(), mat);
       mesh.castShadow = mat !== signMat;
@@ -597,12 +682,15 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
     },
     /** Call after chunkStaticMeshes: a custom shader keeps a mesh from being chunked. */
     addWindowDepth() {
-      facadeWindowDepth(facadeMat);
+      for (const m of facadeMats.values()) {
+        facadeWindowDepth(m);
+        addWeathering(m, true);
+      }
       shopfrontDepth(shopMat);
     },
     /** 0 = day, 1 = night: lights up windows, shops and signs. */
     setNight(f: number) {
-      facadeMat.emissiveIntensity = f * 0.9;
+      for (const m of facadeMats.values()) m.emissiveIntensity = f * 0.9;
       shopMat.emissiveIntensity = f * 1.1;
       signMat.emissiveIntensity = f * 0.45;
     },
@@ -610,6 +698,20 @@ export function createBuildings(scene: THREE.Scene, world: RAPIER.World) {
 }
 
 const TANK_GEO = new THREE.CylinderGeometry(0.55, 0.55, 1.1, 10);
+
+/**
+ * Window look per building, from its kind; a hash of its position (not the shared rand()) so the
+ * town's layout, shops and signs stay where they were. Old-town streets mix old and modern fronts.
+ */
+function facadeStyle(kind: Kind, cx: number, cz: number): FacadeStyle {
+  const v = Math.sin(cx * 41.17 + cz * 19.31) * 24634.6345;
+  const r = v - Math.floor(v);
+  if (kind === 'commercial') return r < 0.75 ? 'office' : 'modern';
+  if (kind === 'flats') return r < 0.75 ? 'flats' : 'modern';
+  // Two looks per area at most: every extra style is one more draw call per tile.
+  if (kind === 'house') return r < 0.6 ? 'modern' : 'flats';
+  return r < 0.6 ? 'old' : 'modern';
+}
 
 /**
  * Which kind of building goes on block (i, j), facing f, like the real area (r = random 0..1).

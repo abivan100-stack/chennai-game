@@ -3,7 +3,7 @@ Put a rigged character (a Mixamo-named rig with its own rest pose / extra twist 
 Biped rig) on the hero's Mixamo skeleton, so every hero clip plays on it unchanged (run headless;
 scripts/build-models.mjs calls this).
 
-  blender -b --factory-startup --python scripts/blender/fit_to_hero_rig.py -- REF.fbx IN.fbx TEXDIR OUT.glb [--drop REGEX] [--normals]
+  blender -b --factory-startup --python scripts/blender/fit_to_hero_rig.py -- REF.fbx IN.fbx TEXDIR OUT.glb [--drop REGEX] [--normals] [--no-aim REGEX] [--half-aim REGEX]
 
 --drop: meshes whose name matches are removed (eyelashes, teeth, corneas: unseen at game distance).
 
@@ -21,12 +21,19 @@ import re
 import sys
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 ref_path, src_path, tex_dir, dst = argv[:4]
 normals = "--normals" in argv  # keep normal maps (the hero: skin pores, knit, denim)
 drop = re.compile(argv[argv.index("--drop") + 1], re.I) if "--drop" in argv else None
+# --no-aim: Mixamo bones left in the body's own rest pose instead of turned onto the Mixamo lines.
+# For a body that already stands upright and flat-footed (MPFB) whose spine / ankle-to-toe joints
+# sit elsewhere: aiming those tips the feet onto the toes and hunches the back.
+no_aim = re.compile(argv[argv.index("--no-aim") + 1]) if "--no-aim" in argv else None
+# --half-aim: Mixamo bones turned only half way onto their line (MPFB's neck: fully aimed, the head
+# hangs forward; not aimed, it tips back).
+half_aim = re.compile(argv[argv.index("--half-aim") + 1]) if "--half-aim" in argv else None
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -78,7 +85,7 @@ for side in ("Left", "Right"):
                 f"{side}UpLeg": f"{side}Leg", f"{side}Leg": f"{side}Foot", f"{side}Foot": f"{side}ToeBase"})
     for f in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
         AIM.update({f"{side}Hand{f}1": f"{side}Hand{f}2", f"{side}Hand{f}2": f"{side}Hand{f}3"})
-AIM = {k: v for k, v in AIM.items() if k in INV and v in INV}
+AIM = {k: v for k, v in AIM.items() if k in INV and v in INV and not (no_aim and no_aim.fullmatch(k))}
 
 def ref_head(name):
     return ref.matrix_world @ ref.data.bones[name].head_local
@@ -98,6 +105,9 @@ for b in sorted(rb.data.bones, key=depth):
     h = rb_head(b.name)
     cur = (rb_head(INV[AIM[m]]) - h).normalized()
     q = cur.rotation_difference(target)
+    if half_aim and half_aim.fullmatch(m):
+        q = Quaternion().slerp(q, 0.5)
+        print(f"[fit_to_hero_rig] half-aimed {m}")
     pb = rb.pose.bones[b.name]
     world = rb.matrix_world @ pb.matrix
     world = Matrix.Translation(h) @ q.to_matrix().to_4x4() @ Matrix.Translation(-h) @ world

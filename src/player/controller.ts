@@ -128,6 +128,8 @@ export class PlayerController {
   pose: { clip: string; yaw: number; clipSpeed: number } | null = null;
   /** Standing still: the ready stance with the lathi out, the relaxed idle otherwise (set by Melee). */
   idleClip = 'idle';
+  /** Standing still: turn to face this yaw (cutscenes: face whoever you're talking to). */
+  faceYaw: number | null = null;
 
   get onFoot() {
     return !this.away;
@@ -294,6 +296,7 @@ export class PlayerController {
     if (this.pose) faceYaw = this.pose.yaw;
     else if (this.speed > 0.3) faceYaw = Math.atan2(this.vel.x, this.vel.z);
     else if (this.talkTime > 0) faceYaw = this.talkYaw;
+    else if (this.faceYaw !== null) faceYaw = this.faceYaw;
     let turnRate = 0;
     if (faceYaw !== null) {
       const delta = Math.atan2(Math.sin(faceYaw - this.mesh.rotation.y), Math.cos(faceYaw - this.mesh.rotation.y));

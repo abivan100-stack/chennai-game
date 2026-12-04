@@ -13,7 +13,11 @@ const LIGHT_DISTANCE = 60;
 
 const RAIN_FOG = new THREE.Color(0x9aa3ab);
 const NIGHT_FOG = new THREE.Color(0x1c2644);
-const DAY_FOG = new THREE.Color(0xbfd0da);
+const DAY_FOG = new THREE.Color(0xc6d2d6); // humid coastal haze: paler, less blue than clean air
+/** Chennai mornings: a warm, milky haze that the sun burns off by mid-morning (closer fog). */
+const MORNING_HAZE = new THREE.Color(0xe4d9c6);
+const HAZE_NEAR = 28; // metres the fog's start moves in at the haziest
+const FOG_NEAR = 45;
 const DUSK_FOG = new THREE.Color(0xd08a62);
 const NIGHT_SKY = new THREE.Color(0x8496d8);
 const STREETLIGHT_BOUNCE = new THREE.Color(0x6a5238);
@@ -158,10 +162,12 @@ export class DayNight {
     this.hemi.color.lerpColors(NIGHT_SKY, DAY_SKY, day);
     this.hemi.groundColor.setHex(0x3a3328).multiplyScalar(0.3 + 0.7 * day).lerp(STREETLIGHT_BOUNCE, 1 - day);
 
-    this.fog.color.lerpColors(NIGHT_FOG, DAY_FOG, day).lerp(DUSK_FOG, dusk * 0.6);
+    // Morning haze: sun in the east, low to mid-height (sin(elevation) 0..0.5), strongest just after sunrise.
+    const haze = d.x > 0 ? smooth(-0.02, 0.08, e) * (1 - smooth(0.15, 0.5, e)) : 0;
+    this.fog.color.lerpColors(NIGHT_FOG, DAY_FOG, day).lerp(DUSK_FOG, dusk * 0.6).lerp(MORNING_HAZE, haze * 0.6);
     // Rain: grey, closer fog.
     this.fog.color.lerp(this.rainFog.copy(RAIN_FOG).multiplyScalar(0.3 + 0.7 * day), this.rain * 0.7);
-    this.fog.near = 50 - 35 * this.rain;
+    this.fog.near = FOG_NEAR - HAZE_NEAR * haze * (1 - this.rain) - 30 * this.rain;
     this.fog.far = 170 - 90 * this.rain;
 
     // The Preetham sky goes pitch black after dusk: the night dome (skyDome.ts) fades in over it.

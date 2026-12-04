@@ -150,7 +150,7 @@ export function asphaltTexture() {
   const S = 512;
   const [c, g] = canvas(S, S);
   const rand = seeded(7);
-  g.fillStyle = '#414145';
+  g.fillStyle = '#4b4b4f'; // Chennai tarmac is a sun-bleached mid grey
   g.fillRect(0, 0, S, S);
   blotches(g, S, S, rand, 34, 70, '0,0,0', 0.16);
   blotches(g, S, S, rand, 26, 80, '150,145,135', 0.07);
@@ -235,36 +235,57 @@ function drawPaving() {
 }
 
 /**
+ * Facade looks (all share FACADE_WIN's openings, so sunshades and windowDepth line up):
+ *   modern - painted frames, grille, curtains (the original tile)
+ *   old    - Mylapore / Triplicane: wooden louvred shutters half closed behind an iron grille,
+ *            a moulded arch over each window, heavier stains (lime wash, decades of monsoons)
+ *   flats  - 1990s-2010s apartments: aluminium sliders, a box grille in front, plain plaster
+ *   office - commercial blocks: tinted glass, aluminium frames, grey cladding panels between
+ */
+export const FACADE_STYLES = ['modern', 'old', 'flats', 'office'] as const;
+export type FacadeStyle = (typeof FACADE_STYLES)[number];
+/**
  * Residential facade tile (white walls: building colour comes from vertex colours).
  * map + emissiveMap: all four windows glow; windowDepth.ts picks which are lit per building.
  */
-let facadeCache: { map: THREE.CanvasTexture; emissive: THREE.CanvasTexture } | undefined;
-export function facadeTextures() {
-  return (facadeCache ??= drawFacade());
+const facadeCache = new Map<FacadeStyle, { map: THREE.CanvasTexture; emissive: THREE.CanvasTexture }>();
+export function facadeTextures(style: FacadeStyle = 'modern') {
+  let t = facadeCache.get(style);
+  if (!t) facadeCache.set(style, (t = drawFacade(style)));
+  return t;
 }
-function drawFacade() {
+function drawFacade(style: FacadeStyle) {
   // 1024 px over 6 m (170 px/m): sharp up close. Weathered plaster, rain streaks under every slab
   // and sill, windows drawn with depth (frame bevel, recess shadow, curtains, grille, stone sill,
-  // sunshade casting a shadow), one AC unit. The glow map is smaller: light is soft anyway.
+  // sunshade casting a shadow). The glow map is smaller: light is soft anyway.
   const W = 1024;
   const H = 1024;
   const E = 512;
   const [c, g] = canvas(W, H);
   const [e, ge] = canvas(E, E);
-  const rand = seeded(11);
+  const rand = seeded(11 + FACADE_STYLES.indexOf(style) * 101);
   ge.fillStyle = '#000';
   ge.fillRect(0, 0, E, E);
   ge.scale(E / W, E / H); // same coordinates as the colour map
   g.fillStyle = '#f1ede4';
   g.fillRect(0, 0, W, H);
-  blotches(g, W, H, rand, 46, 150, '120,100,70', 0.06); // damp, uneven paint
+  const old = style === 'old';
+  const office = style === 'office';
+  const flats = style === 'flats';
+  blotches(g, W, H, rand, old ? 80 : 46, 150, '120,100,70', old ? 0.09 : office ? 0.04 : 0.06); // damp, uneven paint
   blotches(g, W, H, rand, 30, 120, '255,255,255', 0.1);
+  if (old) blotches(g, W, H, rand, 24, 40, '60,55,45', 0.12); // flaking patches
 
   const pxPerM = W / FACADE_TILE.w;
   const floorPx = H / 2;
-  const frames = ['#2e7dbf', '#3c8d5a', '#8a5a2b', '#2e7dbf'];
-  const curtains = ['#b9453f', '', '#d9c7a0', '#5f8f8a'];
-  const F = 13; // frame width
+  const frames = old ? ['#2f6b3f', '#2c5d8a', '#6b3a22', '#2f6b3f']
+    : flats ? ['#b9bdbf', '#c9c6bd', '#b9bdbf', '#9ea3a6']
+    : office ? ['#a9b0b4', '#a9b0b4', '#a9b0b4', '#a9b0b4']
+    : ['#2e7dbf', '#3c8d5a', '#8a5a2b', '#2e7dbf'];
+  const curtains = office ? ['', '', '', ''] : flats ? ['#d9c7a0', '#8fb3c9', '', '#c98f8f'] : ['#b9453f', '', '#d9c7a0', '#5f8f8a'];
+  const F = flats || office ? 8 : old ? 16 : 13; // frame width
+  const ww = FACADE_WIN.w * pxPerM;
+  const wh = FACADE_WIN.h * pxPerM;
   for (let floor = 0; floor < 2; floor++) {
     const top = floor * floorPx; // canvas y of this floor's ceiling
     // Floor slab: a projecting band, lit on top, a shadow and rain streaks on the wall beneath it.
@@ -274,15 +295,42 @@ function drawFacade() {
     g.fillStyle = 'rgba(255,255,255,0.5)';
     g.fillRect(0, band, W, 3);
     fade(g, 0, top, W, 46, '40,30,20', 0.3);
-    for (let s = 0; s < 46; s++) fade(g, rand() * W, top, 3 + rand() * 12, (0.25 + rand() * 0.9) * pxPerM, '85,72,55', 0.05 + rand() * 0.09);
+    for (let s = 0; s < (old ? 80 : 46); s++) fade(g, rand() * W, top, 3 + rand() * 12, (0.25 + rand() * 0.9) * pxPerM, '85,72,55', 0.05 + rand() * 0.09);
+
+    const rowY = top + floorPx - FACADE_WIN.sill * pxPerM - wh;
+    if (office) { // grey cladding band at window height, the windows punched through it
+      g.fillStyle = '#7d8689';
+      g.fillRect(0, rowY - 34, W, wh + 68);
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      for (let x = 0; x < W; x += W / 8) g.fillRect(x, rowY - 34, 3, wh + 68); // panel joints
+      g.fillStyle = 'rgba(255,255,255,0.25)';
+      g.fillRect(0, rowY - 34, W, 3);
+      fade(g, 0, rowY + wh + 34, W, 30, '0,0,0', 0.2);
+    }
 
     for (let col = 0; col < 2; col++) {
       const i = floor * 2 + col;
       const cx = (col + 0.5) * 3 * pxPerM;
-      const ww = FACADE_WIN.w * pxPerM;
-      const wh = FACADE_WIN.h * pxPerM;
       const wx = cx - ww / 2;
-      const wy = top + floorPx - FACADE_WIN.sill * pxPerM - wh;
+      const wy = rowY;
+      if (old) { // moulded segmental arch over the window, a keystone in the middle
+        const r = ww * 0.75;
+        g.save();
+        g.lineWidth = 22;
+        g.strokeStyle = '#e9e2d2';
+        g.beginPath();
+        g.arc(cx, wy + r * 0.62, r, Math.PI * 1.22, Math.PI * 1.78);
+        g.stroke();
+        g.lineWidth = 4;
+        g.strokeStyle = 'rgba(0,0,0,0.25)';
+        g.beginPath();
+        g.arc(cx, wy + r * 0.62 + 8, r, Math.PI * 1.22, Math.PI * 1.78);
+        g.stroke();
+        g.restore();
+        g.fillStyle = '#ddd5c3';
+        g.fillRect(cx - 14, wy - r * 0.38 - 24, 28, 34);
+        fade(g, cx - 14, wy - r * 0.38 + 10, 28, 12, '0,0,0', 0.3);
+      }
       // frame with a bevel
       g.fillStyle = frames[i];
       g.fillRect(wx - F, wy - F, ww + F * 2, wh + F * 2);
@@ -292,11 +340,11 @@ function drawFacade() {
       g.fillStyle = 'rgba(0,0,0,0.3)';
       g.fillRect(wx - F, wy + wh + F - 3, ww + F * 2, 3);
       g.fillRect(wx + ww + F - 3, wy - F, 3, wh + F * 2);
-      // glass: sky at the top, dark room below, a slanting reflection
+      // glass: sky at the top, dark room below, a slanting reflection (office: tinted)
       const glass = g.createLinearGradient(0, wy, 0, wy + wh);
-      glass.addColorStop(0, '#7690a6');
-      glass.addColorStop(0.45, '#33424f');
-      glass.addColorStop(1, '#161d24');
+      glass.addColorStop(0, office ? '#6f9aa3' : '#7690a6');
+      glass.addColorStop(0.45, office ? '#2c4f57' : '#33424f');
+      glass.addColorStop(1, office ? '#13262b' : '#161d24');
       g.fillStyle = glass;
       g.fillRect(wx, wy, ww, wh);
       g.save();
@@ -311,27 +359,84 @@ function drawFacade() {
         g.fillStyle = 'rgba(0,0,0,0.22)';
         for (let f = 0; f < 6; f++) g.fillRect(wx + (f + 0.6) * ((ww * 0.45) / 6), wy, 4, wh);
       }
-      g.fillStyle = 'rgba(255,255,255,0.1)';
+      if (office && i % 2) { // vertical blinds
+        g.fillStyle = 'rgba(225,225,215,0.55)';
+        for (let b = 0; b < 12; b++) g.fillRect(wx + b * (ww / 12), wy, ww / 12 - 3, wh * 0.8);
+      }
+      g.fillStyle = office ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.1)';
       g.beginPath();
       g.moveTo(wx + ww * 0.5, wy);
       g.lineTo(wx + ww * 0.85, wy);
       g.lineTo(wx + ww * 0.45, wy + wh);
       g.lineTo(wx + ww * 0.1, wy + wh);
       g.fill();
+      if (old) { // wooden louvred shutters, the leaves pulled partly closed
+        const leaf = ww * (0.28 + rand() * 0.12);
+        for (const [lx, lw] of [[wx, leaf], [wx + ww - leaf * 0.8, leaf * 0.8]]) {
+          g.fillStyle = frames[i];
+          g.fillRect(lx, wy, lw, wh);
+          for (let y = wy + 10; y < wy + wh - 8; y += 14) {
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.fillRect(lx + 6, y, lw - 12, 4);
+            g.fillStyle = 'rgba(255,255,255,0.18)';
+            g.fillRect(lx + 6, y + 4, lw - 12, 2);
+          }
+          g.strokeStyle = 'rgba(0,0,0,0.4)';
+          g.lineWidth = 3;
+          g.strokeRect(lx + 2, wy + 2, lw - 4, wh - 4);
+        }
+      }
+      if (flats || office) { // sliding panes: mullions (+ a transom on offices)
+        g.fillStyle = frames[i];
+        for (const k of office ? [0.5] : [1 / 3, 2 / 3]) g.fillRect(wx + ww * k - 4, wy, 8, wh);
+        if (office) g.fillRect(wx, wy + wh * 0.25, ww, 7);
+      }
       g.restore();
       // the glass sits back in the wall: shadow along the top and left of the opening
       fade(g, wx, wy, ww, 26, '0,0,0', 0.5);
       g.fillStyle = 'rgba(0,0,0,0.3)';
       g.fillRect(wx, wy, 8, wh);
-      // grille
-      for (let b = 1; b < 5; b++) {
-        g.fillStyle = '#161b20';
-        g.fillRect(wx + (b * ww) / 5 - 2, wy, 5, wh);
-        g.fillStyle = 'rgba(255,255,255,0.2)';
-        g.fillRect(wx + (b * ww) / 5 - 2, wy, 1, wh);
+      // grille: plain bars (modern), bars with a band of curls (old), a square box grid (flats)
+      const bar = '#161b20';
+      if (flats) {
+        g.strokeStyle = '#2a2f33';
+        g.lineWidth = 4;
+        for (let b = 0; b <= 6; b++) {
+          const x = wx - 6 + (b * (ww + 12)) / 6;
+          g.beginPath();
+          g.moveTo(x, wy - 6);
+          g.lineTo(x, wy + wh + 6);
+          g.stroke();
+        }
+        for (let b = 0; b <= 7; b++) {
+          const y = wy - 6 + (b * (wh + 12)) / 7;
+          g.beginPath();
+          g.moveTo(wx - 6, y);
+          g.lineTo(wx + ww + 6, y);
+          g.stroke();
+        }
+        fade(g, wx - 6, wy + wh + 8, ww + 12, 14, '0,0,0', 0.25);
+      } else if (!office) {
+        const bars = old ? 7 : 5;
+        for (let b = 1; b < bars; b++) {
+          g.fillStyle = bar;
+          g.fillRect(wx + (b * ww) / bars - 2, wy, 5, wh);
+          g.fillStyle = 'rgba(255,255,255,0.2)';
+          g.fillRect(wx + (b * ww) / bars - 2, wy, 1, wh);
+        }
+        g.fillStyle = bar;
+        g.fillRect(wx, wy + wh / 2 - 2, ww, 5);
+        if (old) {
+          g.strokeStyle = bar;
+          g.lineWidth = 3;
+          for (let b = 0; b < bars; b++) {
+            g.beginPath();
+            g.arc(wx + ((b + 0.5) * ww) / bars, wy + 26, ww / bars / 2 - 4, 0, Math.PI * 2);
+            g.stroke();
+          }
+          g.fillRect(wx, wy + 48, ww, 4);
+        }
       }
-      g.fillStyle = '#161b20';
-      g.fillRect(wx, wy + wh / 2 - 2, ww, 5);
       // stone sill, its shadow, and the dirt that runs off its ends
       const sy = wy + wh + F;
       g.fillStyle = '#dcd6c8';
@@ -339,18 +444,20 @@ function drawFacade() {
       g.fillStyle = 'rgba(255,255,255,0.55)';
       g.fillRect(wx - F - 12, sy, ww + F * 2 + 24, 3);
       fade(g, wx - F - 12, sy + 13, ww + F * 2 + 24, 18, '0,0,0', 0.32);
-      for (const ex of [wx - F - 12, wx + ww + F + 4]) fade(g, ex, sy + 13, 9, (0.35 + rand() * 0.4) * pxPerM, '80,68,50', 0.22);
-      // sunshade (chajja) above the window and the shadow it throws across the frame
-      const cw = 1.7 * pxPerM;
-      const cy = wy - F - 30;
-      g.fillStyle = '#e4dfd3';
-      g.fillRect(cx - cw / 2, cy, cw, 22);
-      g.fillStyle = 'rgba(255,255,255,0.6)';
-      g.fillRect(cx - cw / 2, cy, cw, 4);
-      g.fillStyle = 'rgba(0,0,0,0.4)';
-      g.fillRect(cx - cw / 2, cy + 18, cw, 4);
-      fade(g, cx - cw / 2, cy + 22, cw, 54, '0,0,0', 0.42);
-      if (i === 3) { // window AC on its bracket, with a drip stain
+      for (const ex of [wx - F - 12, wx + ww + F + 4]) fade(g, ex, sy + 13, 9, (0.35 + rand() * 0.4) * pxPerM * (old ? 1.8 : 1), '80,68,50', old ? 0.3 : 0.22);
+      if (!office && !old) {
+        // sunshade (chajja) above the window and the shadow it throws across the frame
+        const cw = 1.7 * pxPerM;
+        const cy = wy - F - 30;
+        g.fillStyle = '#e4dfd3';
+        g.fillRect(cx - cw / 2, cy, cw, 22);
+        g.fillStyle = 'rgba(255,255,255,0.6)';
+        g.fillRect(cx - cw / 2, cy, cw, 4);
+        g.fillStyle = 'rgba(0,0,0,0.4)';
+        g.fillRect(cx - cw / 2, cy + 18, cw, 4);
+        fade(g, cx - cw / 2, cy + 22, cw, 54, '0,0,0', 0.42);
+      }
+      if (i === 3 && !old) { // window AC on its bracket, with a drip stain
         const ax = cx + 0.75 * pxPerM;
         const ay = wy + wh * 0.5;
         fade(g, ax + 6, ay + 78, 0.7 * pxPerM, 20, '0,0,0', 0.35);
@@ -364,8 +471,8 @@ function drawFacade() {
       }
       { // every room lit (windowDepth.ts switches each window on / off and tints it per building)
         const lit = ge.createLinearGradient(0, wy, 0, wy + wh);
-        lit.addColorStop(0, '#ffd595');
-        lit.addColorStop(1, '#e29a4e');
+        lit.addColorStop(0, office ? '#fff3dc' : '#ffd595');
+        lit.addColorStop(1, office ? '#e8d6b0' : '#e29a4e');
         ge.fillStyle = lit;
         ge.fillRect(wx, wy, ww, wh);
         if (curtains[i]) {
@@ -373,8 +480,14 @@ function drawFacade() {
           ge.fillRect(wx, wy, ww * 0.45, wh);
         }
         ge.fillStyle = '#1a1208';
-        for (let b = 1; b < 5; b++) ge.fillRect(wx + (b * ww) / 5 - 2, wy, 5, wh);
-        ge.fillRect(wx, wy + wh / 2 - 2, ww, 5);
+        if (old) { // the shutter leaves block the light
+          ge.fillRect(wx, wy, ww * 0.3, wh);
+          ge.fillRect(wx + ww * 0.75, wy, ww * 0.25, wh);
+        }
+        if (style === 'modern' || old) {
+          for (let b = 1; b < 5; b++) ge.fillRect(wx + (b * ww) / 5 - 2, wy, 5, wh);
+          ge.fillRect(wx, wy + wh / 2 - 2, ww, 5);
+        }
       }
     }
   }

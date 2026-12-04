@@ -16,6 +16,17 @@ const BELL_VOL = 0.25;
 const HONK_VOL = 0.035;
 const STEP_VOL = 0.18;
 
+// Cutscene score (tanpura tuned to Sa = D3, flute an octave + two above)
+const SCORE_VOL = 0.05;
+const TANPURA_SA = 146.83;
+/** Pa (low), Sa, Sa, Sa (low octave): the classic tanpura cycle. */
+const TANPURA = [TANPURA_SA * 0.75, TANPURA_SA, TANPURA_SA, TANPURA_SA / 2];
+const TANPURA_STEP = 0.85; // s between strings
+const TANPURA_RING = 3.4; // s each string sounds
+const FLUTE_SA = 587.33;
+const FLUTE_VOL = 2.2; // relative to SCORE_VOL
+const CROW_VOL = 0.06;
+
 const HONK_MIN = 4, HONK_MAX = 12;   // s between distant honks
 const BELL_MIN = 5, BELL_MAX = 10;   // s between temple bells
 const SEA_CYCLE = 10;                // s per wave swell
@@ -185,6 +196,129 @@ export class Sound {
 
     // --- rain
     this.rain.gain.setTargetAtTime(RAIN_VOL * clamp01(s.rain), t, 0.4);
+
+    // --- cutscene score: the tanpura keeps cycling Pa - Sa - Sa - low Sa
+    if (this.scoreOn) {
+      this.pluckIn -= dt;
+      if (this.pluckIn <= 0) {
+        this.pluckIn += TANPURA_STEP;
+        this.pluck(t, TANPURA[this.pluckI++ % TANPURA.length]);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- cutscene music
+  // A tanpura drone under the scene, a bansuri (flute) phrase at the big moments, crows at dawn.
+  // All synthesised like everything else here; quiet enough to sit under the dialogue.
+  private scoreOn = false;
+  private pluckIn = 0;
+  private pluckI = 0;
+  private scoreBus: GainNode | null = null;
+
+  /** Tanpura on / off (fades). */
+  score(on: boolean): void {
+    if (!this.ctx) return;
+    if (!this.scoreBus) {
+      this.scoreBus = this.ctx.createGain();
+      this.scoreBus.gain.value = 0;
+      this.scoreBus.connect(this.master);
+    }
+    this.scoreOn = on;
+    this.scoreBus.gain.setTargetAtTime(on ? SCORE_VOL : 0, this.ctx.currentTime, on ? 1.2 : 1.6);
+  }
+
+  /** One tanpura string: bright sawtooth through a lowpass that closes slowly, with a buzzy (jawari) band. */
+  private pluck(t: number, f: number): void {
+    const ctx = this.ctx!;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + TANPURA_RING);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2600, t);
+    lp.frequency.exponentialRampToValueAtTime(500, t + TANPURA_RING);
+    const buzz = ctx.createBiquadFilter();
+    buzz.type = 'peaking';
+    buzz.frequency.setValueAtTime(f * 6, t);
+    buzz.frequency.exponentialRampToValueAtTime(f * 11, t + 1.5); // the jawari shimmer travels up
+    buzz.Q.value = 4;
+    buzz.gain.value = 9;
+    for (const detune of [0, 3]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = detune;
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + TANPURA_RING + 0.05);
+    }
+    lp.connect(buzz).connect(g).connect(this.scoreBus!);
+  }
+
+  /** A bansuri phrase: semitones above Sa (D5), each [semitone, beats]. Breathy sine with vibrato that grows on long notes. */
+  flute(phrase: readonly (readonly [number, number])[], beat = 0.55, vol = 1): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.scoreBus) return;
+    let t = ctx.currentTime + 0.05;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 5.2;
+    const vibDepth = ctx.createGain();
+    vibDepth.gain.value = 0;
+    vib.connect(vibDepth).connect(o.frequency);
+    const g = ctx.createGain();
+    g.gain.value = 0.0001;
+    const breath = ctx.createBiquadFilter(); // air in the tone
+    breath.type = 'bandpass';
+    breath.Q.value = 8;
+    const air = ctx.createGain();
+    air.gain.value = 0.08;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    src.connect(breath).connect(air).connect(g);
+    o.connect(g).connect(this.scoreBus);
+    const start = t;
+    for (const [semi, beats] of phrase) {
+      const f = FLUTE_SA * Math.pow(2, semi / 12);
+      const dur = beats * beat;
+      o.frequency.setTargetAtTime(f, t, 0.025); // a little slide between notes (gamaka-ish)
+      breath.frequency.setTargetAtTime(f * 2, t, 0.025);
+      g.gain.setTargetAtTime(FLUTE_VOL * vol, t, 0.06);
+      vibDepth.gain.setTargetAtTime(dur > 0.8 ? f * 0.012 : 0, t + Math.min(0.4, dur * 0.5), 0.2);
+      t += dur;
+    }
+    g.gain.setTargetAtTime(0.0001, t - 0.1, 0.25);
+    for (const n of [o, vib, src]) {
+      n.start(start);
+      n.stop(t + 1.5);
+    }
+  }
+
+  /** A house crow (kaa... kaa): nasal sawtooth with a falling pitch, twice or three times. */
+  crow(vol = 1): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1350;
+    bp.Q.value = 2.5;
+    bp.connect(this.master);
+    const n = Math.random() < 0.5 ? 2 : 3;
+    const f = rand(560, 680);
+    for (let i = 0; i < n; i++) {
+      const at = t + i * rand(0.38, 0.5);
+      this.tone(at, 'sawtooth', f, f * 0.78, 0.26, CROW_VOL * vol, bp);
+      this.burst(at, 0.2, 'bandpass', 2200, 2, CROW_VOL * 0.35 * vol, 0.01);
+    }
+  }
+
+  /** A temple bell now (the cutscene rings it on cue). */
+  templeBell(vol = 1): void {
+    if (this.ctx) this.bell(this.ctx.currentTime, BELL_VOL * vol);
   }
 
   /** One-shots. */

@@ -107,7 +107,14 @@ function recess(m: THREE.MeshStandardMaterial, o: Openings, key: string) {
         #endif
         diffuseColor.rgb *= winShade;`,
       )
-      .replace('texture2D( emissiveMap, vEmissiveMapUv )', 'texture2D( emissiveMap, winUv ) * step( 0.99, winShade ) * vec4( winLight, 1.0 )');
+      // Replace the include itself: chunks are only expanded after onBeforeCompile, so patching the
+      // texture2D line inside it never matched (every window glowed, ignoring the per-room pick).
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#ifdef USE_EMISSIVEMAP
+          totalEmissiveRadiance *= texture2D( emissiveMap, winUv ).rgb * step( 0.99, winShade ) * winLight;
+        #endif`,
+      );
     if (o.glass) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>

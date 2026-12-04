@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BloomEffect, Effect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, VignetteEffect } from 'postprocessing';
+import { BloomEffect, DepthOfFieldEffect, Effect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { GRADE_GLSL } from './renderer';
 
@@ -20,6 +20,9 @@ const AO_RADIUS = 1.6; // m
 const AO_FALLOFF = 0.6; // m
 const AO_INTENSITY = 2.2;
 const VIGNETTE_DARKNESS = 0.42;
+/** Cutscene depth of field: how wide the sharp band is (m) and how big the blur discs get. */
+const DOF_RANGE = 2.2;
+const DOF_BOKEH = 2.6;
 
 class GradeEffect extends Effect {
   constructor() {
@@ -43,6 +46,8 @@ export class PostFx {
   private readonly bloom: BloomEffect;
   private readonly grade = new GradeEffect();
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly dof: DepthOfFieldEffect;
+  private readonly dofPass: EffectPass;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     this.renderer = renderer;
@@ -71,6 +76,11 @@ export class PostFx {
       'vec4 texel=texture2D(inputBuffer,vUv);texel=(all(greaterThanEqual(texel.rgb,vec3(0.0)))&&all(lessThan(texel.rgb,vec3(1e4))))?min(texel,vec4(64.0)):vec4(0.0);',
     );
     lum.needsUpdate = true;
+    // Depth of field: its own pass, off in play; cutscenes switch it on (focus()) for shallow-focus close-ups.
+    this.dof = new DepthOfFieldEffect(camera, { focusDistance: 4, focusRange: DOF_RANGE, bokehScale: DOF_BOKEH, resolutionScale: 0.5 });
+    this.dofPass = new EffectPass(camera, this.dof);
+    this.dofPass.enabled = false;
+    this.composer.addPass(this.dofPass);
     const vignette = new VignetteEffect({ offset: 0.32, darkness: VIGNETTE_DARKNESS });
     const smaa = new SMAAEffect({ preset: SMAAPreset.MEDIUM });
     this.composer.addPass(new EffectPass(camera, smaa, this.bloom, this.grade, vignette));
@@ -79,6 +89,13 @@ export class PostFx {
   setLevel(level: number) {
     this.level = level;
     this.ao.enabled = level >= 2;
+  }
+
+  /** Keep this point sharp and blur the rest (cutscenes); null switches depth of field off. */
+  focus(target: THREE.Vector3 | null, range = DOF_RANGE) {
+    this.dofPass.enabled = !!target;
+    this.dof.target = target;
+    this.dof.cocMaterial.focusRange = range;
   }
 
   /** Call after the renderer's size or pixel ratio changes. */
