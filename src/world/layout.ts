@@ -146,7 +146,7 @@ export function roadSpans(r: RoadLine): [number, number][] {
   return spans;
 }
 
-export type BlockKind = 'shops' | 'houses' | 'temple' | 'tank' | 'church' | 'beach';
+export type BlockKind = 'shops' | 'houses' | 'temple' | 'tank' | 'church' | 'beach' | 'forest';
 export interface Block {
   i: number; // column (west -> east)
   j: number; // row (north -> south)
@@ -165,6 +165,13 @@ const SANTHOME = 4; // block column between San Thome High Road and the Beach Ro
 const I0 = X_LINES.filter((c) => c < -70).length;
 const J0 = Z_LINES.filter((c) => c < -70).length;
 /** Alwarpet (just past the canal) and R.A. Puram / Adyar are leafy: houses behind compound walls. */
+/**
+ * The scrub forest in the far south-west corner (world/forest.ts): the two blocks west of the
+ * Guindy Industrial Estate, Perungudi Main Road running between them to the edge of the map.
+ * No buildings, no street lamps: the darkest road in town (the last ride ends here).
+ */
+export const FOREST_BLOCKS: [number, number][] = [[-6, 10], [-6, 11]];
+const forestAt = (i: number, j: number) => FOREST_BLOCKS.some(([a, b]) => a === i && b === j);
 const housesAt = (i: number, j: number) => i === -1 || (j >= 6 && j <= 8 && i <= SANTHOME); // Taramani (j >= 9) is offices
 
 /** City blocks between roads: lot rectangles (inside the sidewalks) + what goes there. */
@@ -179,7 +186,8 @@ export function blocks(): Block[] {
     for (let jj = 0; jj < ez.length - 1; jj++) {
       const i = ii - I0;
       const j = jj - J0;
-      const kind: BlockKind = i > SANTHOME ? 'beach'
+      const kind: BlockKind = forestAt(i, j) ? 'forest'
+        : i > SANTHOME ? 'beach'
         : housesAt(i, j) ? 'houses'
         : j !== CENTRE ? 'shops'
         : i === CENTRE ? 'temple' : i === CENTRE - 1 ? 'tank' : i === SANTHOME ? 'church' : 'shops';
@@ -198,6 +206,24 @@ export function block(i: number, j: number) {
 }
 
 export const TEMPLE_BLOCK = () => block(CENTRE, CENTRE);
+/** The forest blocks' lots. */
+export const FOREST = () => FOREST_BLOCKS.map(([i, j]) => block(i, j));
+/**
+ * Spots in the forest: the junction where the lorry comes out of the industrial estate (Perungudi
+ * Main Road x the estate road), the dirt track off Perungudi Main Road and the clearing at its end.
+ */
+export const FOREST_SPOTS = () => {
+  const south = block(-6, 11);
+  return {
+    junction: { x: -520, z: 600 },
+    track: { x: -548, z: south.z0 }, // where the track leaves the road's pavement
+    clearing: { x: -548, z: south.z0 + 21 },
+  };
+};
+/** Is (x, z) in the forest or on the pavement / road edge beside it (within `margin`)? */
+export function inForest(x: number, z: number, margin = 0) {
+  return FOREST().some((b) => x > b.x0 - margin && x < b.x1 + margin && z > b.z0 - margin && z < b.z1 + margin);
+}
 export const TANK_BLOCK = () => block(CENTRE - 1, CENTRE);
 
 /**

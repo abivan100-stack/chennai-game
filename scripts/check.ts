@@ -159,6 +159,15 @@ kn.tickDay(1);
 for (let d = 2; d <= 4; d++) kn.tickDay(d);
 kn.loan = 1000;
 assert(kn.redeemCost === 1000 + SEIZE_PENALTY, 'redeem cost capped at what is owed + penalty');
+// The last ride settles the last DAILY_DUE: it can't be paid in cash and isn't a missed day.
+const kh = new Economy();
+kh.hold = DAILY_DUE;
+kh.loan = 800;
+kh.cash = 2000;
+assert(kh.pay(1000) === 300 && kh.loan === DAILY_DUE, 'held kadan: only the part above the hold can be paid');
+kh.tickDay(1);
+for (let d = 2; d <= 5; d++) kh.tickDay(d);
+assert(kh.dueToday === 0 && kh.missedDays === 0 && !kh.seized, 'held kadan: no daily due, never seized');
 // After Chapter 1 (RC book handed over): a fine on the kadan has no daily due, no seizure.
 const k2 = new Economy();
 k2.loan = 0;

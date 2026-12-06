@@ -25,6 +25,7 @@ export const STADIUM = 'Chepauk Stadium';
 export const TIDEL_RUSH = [9, 18, 19];
 export const RACE_COURSE = 'Guindy Race Course';
 export const ESTATE = 'Guindy Industrial Estate';
+export const FOREST_ROAD = 'Kaadu Road (Perungudi)';
 /** Factory shifts end at the industrial estate: workers want autos. */
 export const ESTATE_RUSH = [8, 17];
 export const CMBT = 'CMBT Koyambedu';
@@ -89,6 +90,8 @@ export const STOPS: Stop[] = [
   { name: RACE_COURSE, axis: 'x', line: -440, along: 510, side: 1 },
   { name: ESTATE, axis: 'z', line: 480, along: -481, side: 1 },
   { name: 'Guindy National Park', axis: 'x', line: -265, along: 540, side: -1 },
+  // The forest road (world/forest.ts): Perungudi Main Road past the reserve forest, to the villages beyond.
+  { name: FOREST_ROAD, axis: 'z', line: 600, along: -590, side: 1 },
   // Koyambedu (world/koyambedu.ts)
   { name: CMBT, axis: 'z', line: -310, along: -314, side: -1 },
   { name: KOYAMBEDU_MARKET, axis: 'z', line: -310, along: -481, side: -1 },
@@ -251,6 +254,9 @@ export const SIGNAL_FINE = 100;
 export const MSG_SIGNAL_JUMP = 'Signal jump panniteenga! ₹{fine} fine. Red-la nillunga!';
 /** {paid}, {left} */
 export const MSG_PAID = 'Seri, ₹{paid} vandhuchu. Innum ₹{left} baaki.';
+/** The last kadan ride (cutscene/lastRide.ts): his message once only the last day is left, and the one after. */
+export const MSG_LAST_RIDE_HINT = 'Thambi, kadaisi ₹500 dhaan baaki. Cash venaam: raatri 11 manikku mela oru sawaari irukku, kaadu road thaandi oru aal. Adha mudichaa kadan full-aa mudinjidum. Phone-la paaru.';
+export const MSG_LAST_RIDE_DONE = 'Kadan full-aa mudinjiduchu thambi. Nalla paiyan nee. RC book naalaiku vaangikko.';
 export const MSG_PAID_OFF = 'Mudinjuthu! Kadan full-aa kattiteenga. Auto ippo full-aa ungaludhu. Vaazhthukkal!';
 
 // ---- Police --------------------------------------------------------------------------------

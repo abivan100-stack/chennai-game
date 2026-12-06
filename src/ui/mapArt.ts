@@ -1,6 +1,6 @@
 import type { Footprint } from '../world/buildings';
 import { CAFE_SPOTS } from '../world/cafeSpots';
-import { CHEPAUK_LOT, PRESIDENCY_LOT, BESANT, CAFE_LOTS, COMPLEX_LOTS, GUINDY, KOYAMBEDU, TIDEL_LOT, LANDMARK_LOTS, BOAT_CLUB_LOT, CAMPUS_LOT, COLLEGE_LOT, CANAL, MRTS_STATIONS, MRTS_X, RIVER, waterRects } from '../world/layout';
+import { FOREST, type Lot, CHEPAUK_LOT, PRESIDENCY_LOT, BESANT, CAFE_LOTS, COMPLEX_LOTS, GUINDY, KOYAMBEDU, TIDEL_LOT, LANDMARK_LOTS, BOAT_CLUB_LOT, CAMPUS_LOT, COLLEGE_LOT, CANAL, MRTS_STATIONS, MRTS_X, RIVER, waterRects } from '../world/layout';
 import { BEACH_FAIR, BEACH_ROAD, BEACH_X, BOUNDS, DEPOT_LOT, FISH_MARKET, HOSPITAL_LOT, PLACE_LOTS, POLICE_LOT, SEA_X, SUPERMARKET_LOTS, roadHalf, SIDEWALK_WIDTH, streetName, TANK_BLOCK, TEMPLE_BLOCK, X_ROADS, block, roadSpans, roads, type RoadLine } from '../world/layout';
 import { STOPS, stopPoint } from '../missions/data';
 import { frame } from '../world/kit';
@@ -246,6 +246,7 @@ export function drawTownMap(data: MapData): TownMap {
     [COLLEGE_LOT(), '#f3d9cf', '#8d2b1e', '🎓', 'Vivekananda College'],
     [BOAT_CLUB_LOT(), '#c8e6c9', '#0d3b66', '⛵', 'Madras Boat Club'],
     [CAMPUS_LOT(), '#a5d6a7', '#33691e', '🌳', 'Adyar Banyan Campus'],
+    ...FOREST().map((b): [Lot, string, string, string, string] => [{ ...b, front: 'n' }, '#7da069', '#1f3a17', '🌲', 'Kaadu (reserve forest)']),
     [lm.musicAcademy, '#f3e9d6', '#7a1f1f', '♪', 'Music Academy'],
     [lm.naradaGanaSabha, '#f3e9d6', '#7a1f1f', '♪', 'Narada Gana Sabha'],
     [lm.semmozhiPoonga, '#a5d6a7', '#2e7d32', '❀', 'Semmozhi Poonga'],

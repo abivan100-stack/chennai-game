@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GeoBuilder } from './geo';
-import { BOUNDS, roadHalf, SIDEWALK_HEIGHT, inWater, RAIL_HALF, RAIL_X, X_LINES, X_ROADS, Z_LINES, Z_ROADS, Z_ROADS_WEST, TNAGAR_X, roadSpans, roads, GUINDY_GATES } from './layout';
+import { BOUNDS, roadHalf, SIDEWALK_HEIGHT, inWater, RAIL_HALF, RAIL_X, X_LINES, X_ROADS, Z_LINES, Z_ROADS, Z_ROADS_WEST, TNAGAR_X, roadSpans, roads, GUINDY_GATES, inForest } from './layout';
 import { overheadCables } from './cables';
 import { leafClusterTexture, glowTexture, streetSignTextures } from './textures';
 import { TREE_SPOTS } from './treeSpots';
@@ -122,9 +122,10 @@ export function createProps(scene: THREE.Scene, world: RAPIER.World, shops: { x:
           const toRoad = axis === 'z' ? (side > 0 ? Math.PI : 0) : side > 0 ? Math.PI / 2 : -Math.PI / 2;
           const lampAlongs: number[] = [];
           const onRail = (p: THREE.Vector3) => Math.abs(p.x - RAIL_X) < RAIL_HALF + 3 || gates.some((g) => Math.hypot(p.x - g.x, p.z - g.z) < 7);
+          const dark = (p: THREE.Vector3) => inForest(p.x, p.z, 4); // no lamps along the forest
           const start = a + (side > 0 ? 6 : 6 + LAMP_SPACING / 2);
           for (let s = start; s < b - 4; s += LAMP_SPACING) {
-            if (offEnd(s) || onRail(place(s))) continue;
+            if (offEnd(s) || onRail(place(s)) || dark(place(s))) continue;
             lampAlongs.push(s);
             lamps.push(new THREE.Matrix4().makeRotationY(toRoad).setPosition(place(s)));
           }

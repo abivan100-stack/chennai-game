@@ -316,6 +316,89 @@ export class Sound {
     }
   }
 
+  /** A lorry's air horn, close and long (the last ride). */
+  truckHorn(seconds = 1.1): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2400;
+    lp.connect(this.master);
+    for (const [f, v] of [[220, 0.22], [277, 0.18], [330, 0.12]] as const) this.tone(t, 'sawtooth', f, f * 0.98, seconds, v, lp);
+  }
+
+  /** The impact: a low thump, a burst of crunching metal, glass, then debris skittering. */
+  crash(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    this.tone(t, 'sine', 90, 30, 0.7, 0.9);
+    this.burst(t, 1.1, 'lowpass', 900, 0.8, 0.9, 0.004);
+    this.burst(t + 0.02, 0.8, 'bandpass', 2600, 3, 0.45, 0.002);
+    for (let i = 0; i < 9; i++) this.burst(t + 0.15 + i * rand(0.06, 0.14), 0.12, 'bandpass', rand(2500, 6000), 6, 0.18 * (1 - i / 10), 0.002); // glass
+    for (let i = 0; i < 5; i++) this.tone(t + 0.3 + i * 0.22, 'triangle', rand(300, 520), rand(150, 260), 0.25, 0.12); // bits of the auto rolling away
+  }
+
+  /** Ringing ears after the crash: a thin high tone that fades over `seconds`. */
+  ringing(seconds = 6): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = 3150;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.06, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + seconds + 0.05);
+  }
+
+  /** A street dog barking somewhere far off. */
+  dogBark(vol = 1): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 900;
+    bp.Q.value = 1.5;
+    bp.connect(this.master);
+    for (let i = 0; i < 2; i++) this.tone(t + i * 0.32, 'sawtooth', 520, 340, 0.16, 0.05 * vol, bp);
+  }
+
+  /** A police siren for `seconds`, two-tone, fading in from a distance and cut short at the end. */
+  siren(seconds = 5): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    for (let i = 0; i * 0.45 < seconds; i++) o.frequency.setValueAtTime(i % 2 ? 960 : 700, t + i * 0.45);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.05, t + seconds * 0.6);
+    g.gain.setValueAtTime(0.05, t + seconds - 0.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    o.connect(lp).connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + seconds + 0.05);
+  }
+
+  /** The phone buzzing with a message. */
+  buzz(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 2; i++) this.tone(t + i * 0.28, 'square', 180, 180, 0.18, 0.05);
+  }
+
   /** A temple bell now (the cutscene rings it on cue). */
   templeBell(vol = 1): void {
     if (this.ctx) this.bell(this.ctx.currentTime, BELL_VOL * vol);

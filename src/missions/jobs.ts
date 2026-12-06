@@ -174,6 +174,35 @@ export class TaxiJobs {
     auto.group.add(this.garland);
   }
 
+  /** The story mission being driven right now (null otherwise). */
+  get storyId() {
+    return this.phase === 'riding' ? (this.story?.id ?? null) : null;
+  }
+
+  /** Seconds since the passenger sat down. */
+  get rideSeconds() {
+    return this.rideTime;
+  }
+
+  /** Which body the current passenger has (so a cutscene can stand in an identical one). */
+  passengerModel: NpcModelId | null = null;
+
+  /** No orders can be taken (a story sequence has the auto). */
+  locked = false;
+
+  /** End the current ride with no fare and no message (a cutscene takes the passenger over). */
+  abandon() {
+    this.story = null;
+    this.via = null;
+    this.garland.visible = false;
+    this.pickupMarker.hide();
+    this.dropMarker.hide();
+    this.parcel?.removeFromParent();
+    this.parcel = null;
+    this.despawn();
+    if (this.phase !== 'off') this.go('idle');
+  }
+
   /** A story order is waiting on the phone or being driven. */
   get storyOpen() {
     return this.story !== null || this.orders.some((o) => o.kind === 'story');
@@ -261,7 +290,7 @@ export class TaxiJobs {
 
   /** Can this order be taken in the current vehicle? (Two-wheelers: parcels only; never in a stolen one or a seized auto.) */
   canTake(o: Order) {
-    if (this.inStolen || (this.autoSeized && this.autoCarrier)) return false;
+    if (this.locked || this.inStolen || (this.autoSeized && this.autoCarrier)) return false;
     return !this.carrier.parcelOnly || o.kind === 'delivery';
   }
 
@@ -564,7 +593,8 @@ export class TaxiJobs {
       return;
     }
 
-    const id = rand((Object.keys(NPC_MODELS) as NpcModelId[]).filter((m) => m !== 'police'));
+    const id = (this.story?.model as NpcModelId | undefined) ?? rand((Object.keys(NPC_MODELS) as NpcModelId[]).filter((m) => m !== 'police'));
+    this.passengerModel = id;
     const asset = this.assets.get(id)!;
     const body = cloneSkinned(asset.scene);
     const root = new THREE.Group();

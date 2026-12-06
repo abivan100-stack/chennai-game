@@ -19,6 +19,7 @@ const HERO_MAX_TRIS = 22000; // the head is kept at full detail (make_hero_mpfb.
 const HERO_SKIN_ROUGHNESS = 0.55;
 const HERO_FACE_ROUGHNESS = 0.72; // the stubble face: a 0.55 sheen put a bright streak down the moustache
 const NPC_MAX_TRIS = 8000;
+const LAKSHMI_TRIS = 16000; // a main character seen in close-ups: near the hero's budget
 const TEXTURE_SIZE = 2048; // hero: the one character always close to the camera
 /** ONLY=regex: build just the outputs whose name matches (e.g. ONLY=^npc-mx to redo the Mixamo NPCs). */
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
@@ -75,6 +76,10 @@ const HERO = {
     { name: 'sit_cough', inPlace: true }, // Sitting Disapproval: tired old chithappa on the auto's bench
     { name: 'sad', inPlace: true }, // Sad Idle: the hero alone with the auto
     { name: 'point', inPlace: true }, // Pointing: Kandasamy setting his terms (NPCs share hero clips)
+    // The last ride (src/cutscene/lastRide.ts).
+    { name: 'dig', inPlace: true }, // Digging: the burial in the forest clearing
+    // The arrest (src/cutscene/arrest.ts).
+    { name: 'argue', inPlace: true }, // Standing Arguing: the inspector in the interrogation room
     // exit_car.fbx (Mixamo "Exiting Car") is in assets-source but unused: it's a 5.8 s car-door
     // swing; getting out of the auto mirrors getting in with stand_up instead.
   ],
@@ -319,6 +324,29 @@ async function finish(doc, name, srcBytes, before, limit) {
     textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [TEXTURE_SIZE, TEXTURE_SIZE] }),
   );
   await finish(doc, 'hero', statSync(src).size, before, HERO_MAX_TRIS);
+  }
+
+  // Advocate Lakshmi (story character): "Sareewoman" by dk8026854 (Sketchfab, CC-BY; CREDITS.md), a photo-scanned
+  // woman in a silk saree on a Mixamo rig: fitted onto the hero skeleton like the crowd, one mesh + one texture,
+  // simplified gently (the face is what the close-ups see). Plays the hero's clips.
+  if (want('npc-lakshmi')) {
+    const base = `${SRC}/sketchfab/sareewoman`;
+    const src = `${base}/source/${readdirSync(`${base}/source`).find((f) => f.toLowerCase().endsWith('.fbx'))}`;
+    const tmp = `${TMP}/npc-lakshmi.glb`;
+    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${base}/textures`, tmp, '--drop', 'teeth|cornea', '--any-tex'], {
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+    const doc = await io.read(tmp);
+    const before = stats(doc);
+    doc.createExtension(KHRMaterialsSpecular).dispose();
+    for (const m of doc.getRoot().listMaterials()) m.setMetallicFactor(0).setRoughnessFactor(0.75).setAlphaMode('OPAQUE');
+    mergeSkinnedMeshes(doc);
+    await doc.transform(
+      weld(),
+      simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, LAKSHMI_TRIS / before.tris), error: 0.002 }), // a scan: keep the face's shape
+      textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [2048, 2048] }),
+    );
+    await finish(doc, 'npc-lakshmi', statSync(src).size, before, LAKSHMI_TRIS * 1.15);
   }
 
   for (const clip of HERO.clips) {
