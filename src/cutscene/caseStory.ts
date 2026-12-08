@@ -117,6 +117,7 @@ export interface CaseContext {
   rest: () => void;
   has: (flag: string) => boolean;
   flag: (flag: string) => void;
+  unflag: (flag: string) => void;
   message: (from: string, text: string) => void;
   /** Mylapore Police Station's gate (where he reports for the trial). */
   stationGate: THREE.Vector3;

@@ -102,7 +102,7 @@ import { BEATEN, HORN_LINES } from './npcs/dialogue';
 import { CRASH_LINES, MSG_HOME_HINT, RECOVER_LINE, SLEEPY_LINE, SLEEP_SUB, SLEEP_TITLE } from './missions/data';
 import { HOSPITAL_SLEEP, Sleep } from './player/sleep';
 import { TIME_SCALE } from './world/sky';
-import { BUSTED_SUB, BUSTED_TITLE, HUNGRY_LINE, MSG_ESCALATE, MSG_THEFT_WARNING, ESCAPED_LINE, POLICE, STARVED_SUB, STARVED_TITLE, TIRED_LINE, WASTED_SUB, WASTED_TITLE } from './missions/data';
+import { BUSTED_SUB, BUSTED_TITLE, HELD_SUB, HELD_TITLE, RECAPTURED_SUB, HUNGRY_LINE, MSG_ESCALATE, MSG_THEFT_WARNING, ESCAPED_LINE, POLICE, STARVED_SUB, STARVED_TITLE, TIRED_LINE, WASTED_SUB, WASTED_TITLE } from './missions/data';
 import { ATTACK_COST, Energy, type Activity } from './player/energy';
 import { Meal } from './player/meal';
 import { createEateries, type Eatery } from './world/eateries';
@@ -1098,7 +1098,8 @@ async function main() {
   /** Arrested or shot down: fine, then released outside the station. */
   const knockOut = (cause: 'busted' | 'shot' | 'starved' | 'sleep') => {
     melee.reset(); // a punch clicked just before going down must not land after release
-    const fine = cause === 'busted' ? 500 * Math.max(1, wanted.level) : 300;
+    held = cause === 'busted' ? (recapture() ? 'recaptured' : null) : heldIn();
+    const fine = held ? 0 : cause === 'busted' ? 500 * Math.max(1, wanted.level) : 300;
     const { owed } = economy.charge(fine); // short of cash: Kandasamy pays the rest and adds it to the kadan
     showMoney();
     const [title, sub] = cause === 'busted' ? [BUSTED_TITLE, BUSTED_SUB] : cause === 'shot' ? [WASTED_TITLE, WASTED_SUB] : cause === 'sleep' ? [SLEEP_TITLE, SLEEP_SUB] : [STARVED_TITLE, STARVED_SUB];
@@ -1109,10 +1110,10 @@ async function main() {
       recoverFor = RECOVER_SECONDS;
     }
     const onLoan = owed > 0 ? ` Kaasu pathala: ₹${owed} kadan-la serthaachu.` : '';
-    const lifted = cause === 'busted' ? 0 : economy.pickpocket(PICKPOCKET_SHARE); // bank money is safe
+    const lifted = cause === 'busted' || held ? 0 : economy.pickpocket(PICKPOCKET_SHARE); // bank money is safe
     showMoney();
     const lost = lifted > 0 ? PLACE_LINES.pickpocket.replace('{n}', String(lifted)) : '';
-    hud.banner(title, sub.replace('{fine}', String(fine)) + onLoan + lost);
+    hud.banner(held === 'prison' || held === 'cell' ? HELD_TITLE : title, held === 'recaptured' ? RECAPTURED_SUB : held ? HELD_SUB : sub.replace('{fine}', String(fine)) + onLoan + lost);
     if (owed > 0) phone.addMessage(LENDER, MSG_FINE_ON_LOAN.replace('{owed}', owed.toLocaleString('en-IN')).replace('{loan}', economy.loan.toLocaleString('en-IN')));
     meal.forceStop();
     closeMenu();
@@ -1130,8 +1131,12 @@ async function main() {
     hud.banner(null);
     leaveVehicle();
     ride.forceOut();
-    if (toHospital) player.placeAt(hospital.releaseSpot, hospital.releaseYaw);
+    if (held === 'recaptured') backToPrison();
+    else if (held === 'prison') player.placeAt(P(PRISON_SPOTS.mat.x, 0.3, PRISON_SPOTS.mat.z), 0);
+    else if (held === 'cell') { /* stays in the cell */ }
+    else if (toHospital) player.placeAt(hospital.releaseSpot, hospital.releaseYaw);
     else player.placeAt(station.releaseSpot, 0);
+    held = null;
     wanted.clear();
     police.reset();
     health = 100;
@@ -1145,6 +1150,10 @@ async function main() {
   // Autosave every few seconds and when the tab closes.
   let resetting = false;
   let inCustody = () => false; // the arrest's station / court scenes: off the map, never saved
+  let heldIn: () => 'prison' | 'cell' | null = () => null; // fainting there wakes you there (#44)
+  let recapture = () => false; // arrested after the jailbreak: back to Puzhal (#45)
+  let backToPrison = () => {};
+  let held: 'prison' | 'cell' | 'recaptured' | null = null;
   const saveNow = () => {
     if (resetting || downFor > 0 || inCustody()) return; // never save the "arrested" moment
     const inVehicle = stolen ?? (ride.phase !== 'onFoot' ? auto : null);
@@ -1279,6 +1288,10 @@ async function main() {
     flag: (f) => {
       if (!storyDone.includes(f)) storyDone.push(f);
     },
+    unflag: (f) => {
+      const i = storyDone.indexOf(f);
+      if (i >= 0) storyDone.splice(i, 1);
+    },
     message: (from, text) => {
       phone.addMessage(from, text);
       phone.notify(text);
@@ -1294,6 +1307,9 @@ async function main() {
   caseStoryRef = caseStory;
   if (storyDone.includes(CASE_FLAGS.jailed) && !storyDone.includes(BREAK_FLAGS.escaped)) caseStory.enterPrison(false);
   inCustody = () => arrest.running || caseStory.busy || caseStory.breakout.busy;
+  heldIn = () => (caseStory.inPrison ? 'prison' : arrest.inCell ? 'cell' : null);
+  recapture = () => caseStory.breakout.recapture();
+  backToPrison = () => caseStory.enterPrison(false);
   const locked = () => arrest.inCell || caseStory.inPrison; // no phone, no big map
   const devScene = import.meta.env.DEV ? new URLSearchParams(location.search).get('scene') : null;
   let devArrest = devScene === 'arrest';

@@ -34,6 +34,7 @@ const GUARD_SEES = 7;
 const PUNCH_EVERY = 2.0; // s between Selvam's / the guard's punches
 const PUNCH_LANDS = 0.45; // s into the punch clip
 const SEKAR_NEAR = 70;
+const LESSON_LEAVE = 15; // m from the sack / Selvam: the lesson is called off
 
 const SELVAM = 'Selvam';
 const HERO = 'Dharmendran';
@@ -103,6 +104,7 @@ export class Breakout {
   private sackSwing = 0;
   private ladder: THREE.Group | null = null;
   private sekar: Actor | null = null;
+  private hour = 12;
   busy = false;
   readonly sekarSpot: THREE.Vector3;
 
@@ -212,7 +214,9 @@ export class Breakout {
   }
 
   update(dt: number, input: Input, hour: number, inPrison: boolean, ready: boolean) {
+    this.hour = hour;
     const ph = this.phase;
+    if (ph.kind === 'lesson' && this.wandered(ph.n)) return false;
     if (this.sack) {
       this.sackSwing = Math.max(0, this.sackSwing - dt * 1.5);
       this.sack.rotation.x = Math.sin(this.sackSwing * 9) * 0.35 * this.sackSwing;
@@ -242,6 +246,28 @@ export class Breakout {
     if (n === 3) s.lookAt(this.c.player.position);
     this.phase = { kind: 'lesson', n, a: 0, b: 0, t: 0, punchAt: PUNCH_EVERY };
     this.c.say(SELVAM, LESSON_TEXT[n - 1].start);
+  }
+
+  /** Walked off mid-lesson: Selvam calls it off (the mess and the mat must not stay locked). */
+  private wandered(n: number) {
+    const s = this.selvam();
+    const at = n === 3 && s ? s.position : P(SACK.x, 0, SACK.z);
+    const p = this.c.player.position;
+    if (Math.hypot(p.x - at.x, p.z - at.z) < LESSON_LEAVE) return false;
+    this.phase = { kind: 'idle' };
+    this.c.say(SELVAM, 'Ennada, paadhila poitta? Saringa, appram vaa. Ange dhaan irupen.');
+    s?.sit(this.c.scene, P(PRISON_SPOTS.friendSeat.x, PRISON_SPOTS.friendSeat.y + 0.06, PRISON_SPOTS.friendSeat.z), Math.PI / 2 + 0.5, 'sit_idle');
+    return true;
+  }
+
+  /** Arrested after the escape, before Sekar took him in: back to Puzhal (the flag goes, the lessons stay). */
+  recapture() {
+    if (!this.c.has(BREAK_FLAGS.escaped) || this.c.has(BREAK_FLAGS.gang)) return false;
+    this.c.unflag(BREAK_FLAGS.escaped);
+    this.phase = { kind: 'idle' };
+    this.sekar?.dispose();
+    this.sekar = null;
+    return true;
   }
 
   private endLesson(n: number) {
@@ -318,7 +344,8 @@ export class Breakout {
     const { director, player, sound, scene } = this.c;
     const s = this.selvam()!;
     this.busy = true;
-    if (hour < RIOT_HOUR && hour >= 6) this.c.skipTo(RIOT_HOUR);
+    if (hour >= 3 && hour < RIOT_HOUR) this.c.skipTo(RIOT_HOUR); // after midnight: the riot starts now
+    const h = Math.floor(hour >= 3 && hour < RIOT_HOUR ? RIOT_HOUR : hour) % 12 || 12;
     const mat = P(PRISON_SPOTS.mat.x, 0, PRISON_SPOTS.mat.z);
     const door = P(PRISON_SPOTS.barrackDoor.x, 0, PRISON_SPOTS.barrackDoor.z);
     const heroHead = headOf(player.model);
@@ -340,7 +367,7 @@ export class Breakout {
             player.forceAction('kneel_idle', 2.5, 'idle');
             s.standAt(scene, door.clone().add(new THREE.Vector3(0, 0, 1)), Math.PI);
             s.walkTo(mat.clone().add(new THREE.Vector3(0.9, 0, 0.9)), yawTo(mat.clone().add(new THREE.Vector3(0.9, 0, 0.9)), mat));
-            director.caption('PUZHAL  ·  raatri 11 mani');
+            director.caption(`PUZHAL  ·  raatri ${h} mani`);
             director.fadeTo(0, 1.2);
             sound.siren(10);
           },
@@ -463,6 +490,7 @@ export class Breakout {
       ],
       fadeIn: 0.01,
       end: () => {
+        player.walkTo(null); // skipped mid-walk: no scripted walk left running
         player.faceYaw = null;
         if (this.ladder) this.c.scene.remove(this.ladder);
         this.ladder = null;
@@ -470,7 +498,8 @@ export class Breakout {
         this.c.flag(BREAK_FLAGS.escaped);
         this.leave(); // caseStory tears the prison down (Selvam with it)
         // Koyambedu market before dawn, off the back of a vegetable lorry.
-        this.c.skipTo(4.5);
+        if (this.hour >= 22 || this.hour < 4.5) this.c.skipTo(4.5); // never a whole day on
+        this.c.rest(); // dozed in the back of the lorry: fresh legs for the chase
         const m = KOYAMBEDU.market()[0];
         const at = new THREE.Vector3((m.x0 + m.x1) / 2 - 6, 0.3, m.z1 + 2.5);
         player.placeAt(at, Math.PI);
