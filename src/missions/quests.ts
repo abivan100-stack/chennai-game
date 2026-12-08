@@ -71,6 +71,13 @@ const seshadri = stop('Alwarpet TTK Road');
 const stand = stop('Mylapore auto stand');
 const station = near(stop('Kutchery Road'), -15, 0); // Mylapore Police Station gate
 const tidel = stop('Tidel Park');
+const triplicane = stop('Triplicane');
+const teynampet = stop('Teynampet signal');
+const semmozhi = stop('Semmozhi Poonga');
+const annaSalai = stop('Anna Salai bus stop');
+const guindyPark = stop('Guindy National Park');
+/** Koyambedu market gate on the pavement (breakout.ts sekarSpot is just inside it). */
+const koyambedu = { x: -481, z: -314 };
 /** The Guindy warehouse's gate (layout.GUINDY.estate()[1], on Velachery Main Road) and Hotel Kaveri Palace's gate on Anna Salai. */
 const warehouse = { x: -479, z: 606 };
 const kaveri = { x: -256.5, z: 210 };
@@ -347,5 +354,74 @@ export const QUESTS: Quest[] = [
     ],
     reward: 3000,
     success: 'Chef Thomas: Indha ₹{reward} advance. Weekly contract sign pannalaam. (Your delivery vans now have regular work.)',
+  },
+  // ---- Part two (after the jailbreak): Sekar's jobs, offered once he has taken Dharma in (GANG_ORDER) ----
+  {
+    id: 'g_parcel',
+    title: 'Mudhal Velai',
+    offer: '🔪 Sekar: Koyambedu market gate-ku vaa. Oru parcel irukku. Yaarum thirandhu paakka koodadhu.',
+    people: {
+      sekar: { name: 'Sekar', look: 'man', at: near(koyambedu, 1.5, -1) },
+      buyer: { name: 'Lodge Pandian', look: 'man', at: near(triplicane, 1.5, 0) },
+    },
+    steps: [
+      { kind: 'goto', at: koyambedu, radius: 8, text: 'Go to the Koyambedu market gate (Sekar)' },
+      { kind: 'talk', who: 'sekar', text: 'Talk to Sekar (E)', line: 'Indha bag Triplicane-la Pandian-kitta. Anju nimishathula. Police kitta maattina, nee yaaru-nu enakku theriyaadhu.' },
+      {
+        kind: 'carry', item: 'bag', to: triplicane, limit: 300, maxJolts: 3,
+        text: 'Take the bag to Triplicane: no hard knocks, no police',
+        broken: 'Bag kizhinjiduchu... ulla irundhadhu road-la. Sekar-ku pidikkaadhu.',
+        late: 'Late aayiduchu. Pandian poittaan.',
+      },
+      { kind: 'talk', who: 'buyer', text: 'Give the bag to Pandian (E)', line: 'Sekar anna aala? Sari. (counts) Correct-aa irukku. Po, inga nikkaadhe.' },
+    ],
+    reward: 2500,
+    success: 'Sekar: Nalla velai. Indha ₹{reward} un pangu. Adutha velai seekiram.',
+  },
+  {
+    id: 'g_vasool',
+    title: 'Vasool',
+    offer: "🔪 Sekar: Teynampet signal pakkam oru kadai. Maasa kaasu tharala. Poi vaangitu vaa. Adi vendaam... thevai-na mattum.",
+    people: {
+      owner: { name: 'Kadai Murthy', look: 'man', at: near(teynampet, 1.5, 0) },
+      boy: { name: "Maari's boy", look: 'man', at: near(teynampet, -6, 0.5) },
+    },
+    steps: [
+      { kind: 'goto', at: teynampet, radius: 8, text: 'Go to the shop at Teynampet signal' },
+      { kind: 'talk', who: 'owner', text: 'Talk to the shop owner (E)', line: 'Sekar-a? Indha area ippo Maari anna-voda. Avanoda paiyan dhaan kaasu vaangittu poraan... ango paaru, odaraan!' },
+      {
+        kind: 'chase', who: 'boy', to: semmozhi, speed: 5.6, loseAfter: 7,
+        shout: [["Maari's boy", 'Maari anna kitta solren da!!']],
+        text: "Catch Maari's boy with the money! (E when close, or bump him with a vehicle)",
+        caught: "Maari's boy: Vidu, vidu! Indha kaasu... Maari anna unna vida maattaar!",
+        escaped: 'Avan Semmozhi Poonga-kulla maraindhuttaan.',
+      },
+      { kind: 'talk', who: 'owner', text: 'Back to the shop owner (E)', line: 'Sari, sari. Inimel Sekar-ku dhaan. Ennai vittudunga.' },
+    ],
+    reward: 3000,
+    success: 'Sekar: Maari-yoda paiyan-a odavittiya? Sabaash. ₹{reward} un pangu. Aana Maari summa irukka maattaan.',
+  },
+  {
+    id: 'g_tail',
+    title: "Maari's Car",
+    offer: "🔪 Sekar: Maari-yoda car Anna Salai bus stop-la nikkudhu. Kutty un kooda varuvaan. Enga pogudhu-nu paaru. Kitta pogaadhe.",
+    people: {
+      kutty: { name: 'Kutty', look: 'man', at: near(annaSalai, 0, 2) },
+    },
+    steps: [
+      { kind: 'goto', at: annaSalai, radius: 8, text: 'Go to the Anna Salai bus stop (Kutty)' },
+      { kind: 'talk', who: 'kutty', text: 'Talk to Kutty (E)', line: 'Andha black car dhaan Maari-yodadhu. Naan ulla ukkaarren. Ottu, aana avan mirror-la nammala paakka koodadhu.' },
+      {
+        kind: 'tail', colour: 0x16181c, from: stop('Anna Salai bus stop', 'kerb'), to: guindyPark, speed: 9, near: 10, lose: 65, rider: 'kutty',
+        text: "Follow Maari's black car in a vehicle: not too close, don't lose it",
+        warnNear: 'Kitta poraadhe! Avan aalunga paathuduvaanga!',
+        warnFar: 'Seekiram! Car poidum!',
+        spotted: 'Paathuttaanga! Thirumbi poraanga... Sekar-ku kovam varum.',
+        lost: 'Poyiduchu. Maari enga poraan-nu theriyala.',
+        arrived: 'Guindy... park pakkam oru godown. Idhu dhaan Maari-yoda idam. Sekar-ku sollanum.',
+      },
+    ],
+    reward: 3500,
+    success: 'Sekar: Maari-yoda godown Guindy-la-aa? Ippo theriyum. ₹{reward} un pangu. Adutha velai periya velai... ready-a iru.',
   },
 ];

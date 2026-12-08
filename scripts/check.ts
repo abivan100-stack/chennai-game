@@ -284,7 +284,7 @@ console.log('check: stops on pavements passed');
 // --- Story quests: ids resolve, steps name real people, nobody stands inside a block ---
 {
   const { QUESTS } = await import('../src/missions/quests.ts');
-  const { STORY_ORDER, GANESH_ORDER, LOGISTICS_ORDER, nextStory } = await import('../src/missions/storyMissions.ts');
+  const { STORY_ORDER, GANESH_ORDER, LOGISTICS_ORDER, GANG_ORDER, nextGang, nextStory } = await import('../src/missions/storyMissions.ts');
   const { blocks } = await import('../src/world/layout.ts');
   const solid = blocks().filter((b) => b.kind !== 'beach');
   const inside = (p: { x: number; z: number }) => solid.some((b) => p.x > b.x0 + 0.3 && p.x < b.x1 - 0.3 && p.z > b.z0 + 0.3 && p.z < b.z1 - 0.3);
@@ -292,6 +292,7 @@ console.log('check: stops on pavements passed');
   assert(nextStory(STORY_ORDER) === null, 'no story missions after the last');
   const idOf = (n: ReturnType<typeof nextStory>) => n && ('ride' in n ? n.ride.id : n.quest.id);
   assert(idOf(nextStory([], 12, 3)) === 'tyres' && idOf(nextStory(GANESH_ORDER, 12, 3)) === STORY_ORDER[0] && nextStory([...GANESH_ORDER, ...STORY_ORDER], 12, 3) === null, 'chapter 3: Ganesh missions first, then chapter 2 leftovers');
+  assert(nextGang([])?.id === 'g_parcel' && nextGang(['g_parcel'])?.id === 'g_vasool' && nextGang(GANG_ORDER) === null, 'Sekar jobs come in order, then stop');
   assert(idOf(nextStory([], 12, 2)) === STORY_ORDER[0], 'chapter 2 never offers Ganesh missions');
   // Timed rides wait for their hours: the nurse only at night (wrapping past midnight), others meanwhile.
   const beforeNurse = STORY_ORDER.slice(0, STORY_ORDER.indexOf('nurse'));
@@ -304,7 +305,7 @@ console.log('check: stops on pavements passed');
     for (const st of q.steps) if (st.kind === 'tail' && st.rider) assert(st.rider in q.people, `quest ${q.id}: tail rider ${st.rider}`);
   }
   for (const q of QUESTS) {
-    assert(STORY_ORDER.includes(q.id) || GANESH_ORDER.includes(q.id) || LOGISTICS_ORDER.includes(q.id), `quest ${q.id} is in a story order`);
+    assert(STORY_ORDER.includes(q.id) || GANESH_ORDER.includes(q.id) || LOGISTICS_ORDER.includes(q.id) || GANG_ORDER.includes(q.id), `quest ${q.id} is in a story order`);
     for (const st of q.steps) {
       if ('who' in st) assert(st.who in q.people, `quest ${q.id}: step names a real person (${st.who})`);
       if (st.kind === 'search') for (const c of st.clues) assert(c.who in q.people, `quest ${q.id}: clue person ${c.who}`);

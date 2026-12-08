@@ -205,6 +205,15 @@ export const GANESH_ORDER = ['tyres', 'tidel', 'complaint'];
 /** Chapter 4's story missions (Anna Travels & Logistics): offered first from Chapter 4. */
 export const LOGISTICS_ORDER = ['poach', 'firstload', 'staffbus'];
 
+/** Part two (after the jailbreak): Sekar's jobs, in order, once he has taken Dharma in. */
+export const GANG_ORDER = ['g_parcel', 'g_vasool', 'g_tail'];
+
+/** Sekar's next job not done yet, or null. */
+export function nextGang(done: readonly string[]): Quest | null {
+  const id = GANG_ORDER.find((i) => !done.includes(i));
+  return id ? QUESTS.find((q) => q.id === id) ?? null : null;
+}
+
 /** Is game hour `h` inside [from, to) (wrapping past midnight when to < from)? */
 export const inHours = (h: number, [a, b]: [number, number]) => (a <= b ? h >= a && h < b : h >= a || h < b);
 
