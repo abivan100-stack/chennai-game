@@ -44,7 +44,7 @@ import { Economy } from './missions/economy';
 import { LENDER, MSG_LAST_RIDE_DONE, MSG_LAST_RIDE_HINT, MSG_FINE_ON_LOAN, MSG_LENDER_HELLO, MSG_MISSED, MSG_PAID, MSG_PAID_OFF, MSG_WELCOME, MSG_WELCOME_BACK, UNCLE } from './missions/data';
 import { clearSave, loadSave, writeSave } from './core/save';
 import { RENT, Rent } from './missions/rent';
-import { GANESH_ORDER, LAST_RIDE, LOGISTICS_ORDER, STORY_ORDER, inHours, nextStory, storyTitle } from './missions/storyMissions';
+import { GANESH_ORDER, LAST_RIDE, LOGISTICS_ORDER, STORY_ORDER, inHours, nextGang, nextStory, storyTitle } from './missions/storyMissions';
 import { QuestRunner } from './missions/questRunner';
 import { BAG_PRICE, BAG_SLOTS, Bag } from './player/bag';
 import { BAG_LINES } from './world/food';
@@ -102,7 +102,7 @@ import { BEATEN, HORN_LINES } from './npcs/dialogue';
 import { CRASH_LINES, MSG_HOME_HINT, RECOVER_LINE, SLEEPY_LINE, SLEEP_SUB, SLEEP_TITLE } from './missions/data';
 import { HOSPITAL_SLEEP, Sleep } from './player/sleep';
 import { TIME_SCALE } from './world/sky';
-import { BUSTED_SUB, BUSTED_TITLE, HELD_SUB, HELD_TITLE, RECAPTURED_SUB, HUNGRY_LINE, MSG_ESCALATE, MSG_THEFT_WARNING, ESCAPED_LINE, POLICE, STARVED_SUB, STARVED_TITLE, TIRED_LINE, WASTED_SUB, WASTED_TITLE } from './missions/data';
+import { BUSTED_SUB, BUSTED_TITLE, HELD_SUB, HELD_TITLE, RECAPTURED_SUB, SEKAR_BAIL_SUB, HUNGRY_LINE, MSG_ESCALATE, MSG_THEFT_WARNING, ESCAPED_LINE, POLICE, STARVED_SUB, STARVED_TITLE, TIRED_LINE, WASTED_SUB, WASTED_TITLE } from './missions/data';
 import { ATTACK_COST, Energy, type Activity } from './player/energy';
 import { Meal } from './player/meal';
 import { createEateries, type Eatery } from './world/eateries';
@@ -1098,7 +1098,7 @@ async function main() {
   /** Arrested or shot down: fine, then released outside the station. */
   const knockOut = (cause: 'busted' | 'shot' | 'starved' | 'sleep') => {
     melee.reset(); // a punch clicked just before going down must not land after release
-    held = cause === 'busted' ? (recapture() ? 'recaptured' : null) : heldIn();
+    held = cause === 'busted' ? (recapture() ? 'recaptured' : storyDone.includes(BREAK_FLAGS.gang) ? 'sekar' : null) : heldIn();
     const fine = held ? 0 : cause === 'busted' ? 500 * Math.max(1, wanted.level) : 300;
     const { owed } = economy.charge(fine); // short of cash: Kandasamy pays the rest and adds it to the kadan
     showMoney();
@@ -1113,7 +1113,7 @@ async function main() {
     const lifted = cause === 'busted' || held ? 0 : economy.pickpocket(PICKPOCKET_SHARE); // bank money is safe
     showMoney();
     const lost = lifted > 0 ? PLACE_LINES.pickpocket.replace('{n}', String(lifted)) : '';
-    hud.banner(held === 'prison' || held === 'cell' ? HELD_TITLE : title, held === 'recaptured' ? RECAPTURED_SUB : held ? HELD_SUB : sub.replace('{fine}', String(fine)) + onLoan + lost);
+    hud.banner(held === 'prison' || held === 'cell' ? HELD_TITLE : title, held === 'recaptured' ? RECAPTURED_SUB : held === 'sekar' ? SEKAR_BAIL_SUB : held ? HELD_SUB : sub.replace('{fine}', String(fine)) + onLoan + lost);
     if (owed > 0) phone.addMessage(LENDER, MSG_FINE_ON_LOAN.replace('{owed}', owed.toLocaleString('en-IN')).replace('{loan}', economy.loan.toLocaleString('en-IN')));
     meal.forceStop();
     closeMenu();
@@ -1153,7 +1153,7 @@ async function main() {
   let heldIn: () => 'prison' | 'cell' | null = () => null; // fainting there wakes you there (#44)
   let recapture = () => false; // arrested after the jailbreak: back to Puzhal (#45)
   let backToPrison = () => {};
-  let held: 'prison' | 'cell' | 'recaptured' | null = null;
+  let held: 'prison' | 'cell' | 'recaptured' | 'sekar' | null = null; // 'sekar': he pays them off, you walk out of the station
   const saveNow = () => {
     if (resetting || downFor > 0 || inCustody()) return; // never save the "arrested" moment
     const inVehicle = stolen ?? (ride.phase !== 'onFoot' ? auto : null);
@@ -1628,7 +1628,9 @@ async function main() {
       if (melee.stickOut) melee.toggleStick();
     }
     // (meal.busy: the same key press may have just ordered food from a menu this frame)
-    if (onFootFree && !meal.busy && !menuFor && !shelfOpen && !serviceOpen && !bagOpen && input.wasPressed('Digit1')) melee.toggleStick();
+    // In Puzhal the lathi comes with Selvam's second lesson, not before.
+    const noStick = caseStory.inPrison && !storyDone.includes(BREAK_FLAGS.lesson(1)) && !melee.stickOut;
+    if (onFootFree && !meal.busy && !menuFor && !shelfOpen && !serviceOpen && !bagOpen && !noStick && input.wasPressed('Digit1')) melee.toggleStick();
     if (onFootFree && input.wasPressed('Mouse0')) {
       melee.attack(meleeTargets);
       energy.spend(ATTACK_COST);
@@ -2178,11 +2180,11 @@ async function main() {
     if (profiler && input.wasPressed('F4')) profiler.toggle();
     const caseMission = caseStory.mission(storyHour);
     if (arrest.mission) hud.setMission(arrest.mission);
+    else if (quests.active && !jobs.busy) hud.setMission(quests.mission); // Sekar's jobs win over the story's waiting line
     else if (caseMission) hud.setMission(caseMission);
     else if (lastRide.mission) hud.setMission(lastRide.mission);
     else if (storyDone.includes(ARRESTED) && !jobs.busy) hud.setMission(CASE_MISSION);
     else if (economy.seized) hud.setMission(MISSION_SEIZED.replace('{cost}', economy.redeemCost.toLocaleString('en-IN')));
-    else if (quests.active && !jobs.busy) hud.setMission(quests.mission);
     else if (jobs.phase !== 'off') {
       hud.setMission(jobs.mission);
     }
@@ -2220,7 +2222,17 @@ async function main() {
     // Story rides: from Chapter 2, one at a time on the phone while you're online.
     storyRideIn -= dt;
     // Rides need the ride app online (you're in the auto); quests start wherever you are.
-    if (story.chapter >= 2 && storyRideIn <= 0 && !jobs.storyOpen && !quests.active && downFor <= 0) {
+    const newArc = storyDone.includes(LAST_RIDE.id); // the old business-arc missions are replaced from here
+    if (newArc && storyDone.includes(BREAK_FLAGS.gang) && storyRideIn <= 0 && !quests.active && downFor <= 0 && !director.active && !inCustody()) {
+      storyRideIn = 30;
+      const job = nextGang(storyDone);
+      if (job) {
+        quests.start(job);
+        phone.notify(job.offer);
+        phone.addMessage('Sekar', job.offer);
+      }
+    }
+    if (!newArc && story.chapter >= 2 && storyRideIn <= 0 && !jobs.storyOpen && !quests.active && downFor <= 0) {
       storyRideIn = 30;
       const next = nextStory(storyDone, istTime(dayNight.timeMs).hours, story.chapter);
       if (next && 'ride' in next && jobs.phase !== 'off') jobs.addStory(next.ride);

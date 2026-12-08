@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { Input } from '../core/input';
 import type { Move, Target } from '../combat/melee';
 import { KOYAMBEDU } from '../world/layout';
+import { GANG_ORDER } from '../missions/storyMissions';
 import { Actor } from './actor';
 import type { Line, Shot } from './director';
 import { P, PRISON_SPOTS } from './prison';
@@ -58,6 +59,7 @@ export const BREAK_TEXT = {
   missionLose: '🚔 You escaped. The police are searching Koyambedu: get out of the red circle.',
   missionSekar: `🔪 Find ${SEKAR}, Selvam's man, at the Koyambedu market gate.`,
   missionGang: `🔪 You're with ${SEKAR} now. Lie low; he'll call with work.`,
+  missionBigJob: `🔪 ${SEKAR} has a big job coming. Stay out of the police's way.`,
   sekarCall: [SEKAR, 'Naalaiku call panren. Velai irukku. Police kannula padaadhe.'],
 };
 
@@ -145,7 +147,7 @@ export class Breakout {
       return n < LESSONS ? BREAK_TEXT.missionTrain(n + 1) : BREAK_TEXT.missionWait;
     }
     if (!this.c.has(BREAK_FLAGS.escaped)) return null;
-    if (this.c.has(BREAK_FLAGS.gang)) return BREAK_TEXT.missionGang;
+    if (this.c.has(BREAK_FLAGS.gang)) return GANG_ORDER.every((g) => this.c.has(g)) ? BREAK_TEXT.missionBigJob : BREAK_TEXT.missionGang;
     return this.c.wantedLevel() > 0 ? BREAK_TEXT.missionLose : BREAK_TEXT.missionSekar;
   }
 

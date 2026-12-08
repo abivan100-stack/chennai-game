@@ -274,6 +274,8 @@ export const HELD_TITLE = 'MAYANGI VIZHUNDHUTEENGA!';
 export const HELD_SUB = 'Mayangi vizhundhuteenga. Kanna muzhicha podhu, innum ulla dhaan irukeenga.';
 /** Arrested after the jailbreak (before Sekar): back to Puzhal. */
 export const RECAPTURED_SUB = 'Police pidichitaanga. Thirumba Puzhal siraikku. Selvam sonna vazhi innum irukku...';
+/** Arrested after joining Sekar: he pays them off. */
+export const SEKAR_BAIL_SUB = 'Police pidichitaanga... aana Sekar anna aalunga station-ku vandhu pesi veliya eduthaanga. Kaasu avar kuduthaaru: adhu kadan.';
 export const STARVED_TITLE = 'PASI-LA VIZHUNDHUTEENGA!';
 export const STARVED_SUB = 'Saapdaama suthuneenga, mayangi vizhundhuteenga. Hospital bill ₹{fine}. Ini time-ku saapdunga!';
 /** Crashes with traffic: you ran into them / they ran into you after you cut in (your fault either way). */
