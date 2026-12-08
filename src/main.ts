@@ -13,6 +13,8 @@ import { openingScene } from './cutscene/opening';
 import { LastRide } from './cutscene/lastRide';
 import { ARREST_HOUR, ARREST_MESSAGES, Arrest, CALL_HOUR, CASE_MISSION, NEWS_HOUR } from './cutscene/arrest';
 import { CaseStory, FLAGS as CASE_FLAGS } from './cutscene/caseStory';
+import { BREAK_FLAGS } from './cutscene/breakout';
+import { P, PRISON_SPOTS } from './cutscene/prison';
 import { Profiler } from './ui/profiler';
 import { chunkStaticMeshes } from './world/chunk';
 import { Crowd } from './npcs/crowd';
@@ -666,8 +668,10 @@ async function main() {
     spot: new THREE.Vector3(), seat: new THREE.Vector3(), seatYaw: 0, eatYaw: 0, table: new THREE.Vector3(),
   };
   type Officer = ReturnType<typeof police.officersOut>[number];
+  let caseStoryRef: CaseStory | null = null; // built later (needs the arrest wiring)
   /** Everyone the player can hit: pedestrians and officers on foot (built only mid-attack). */
-  const meleeTargets = (): Target<Npc | Officer>[] => [
+  const meleeTargets = (): Target<Npc | Officer | object>[] => [
+    ...(caseStoryRef?.breakout.targets() ?? []), // the training sack, Selvam sparring, the riot guard
     // Only people who are actually there (off-hours ones keep their spot, hidden).
     ...crowd.npcs.filter((npc) => npc.root.visible).map((npc) => ({ p: npc.root.position, ref: npc })),
     ...police.officersOut().map((o) => ({ p: o.root.position, ref: o })),
@@ -1281,13 +1285,19 @@ async function main() {
     },
     stationGate: station.releaseSpot.clone(),
     save: () => saveNow(),
+    hunted: (x, z) => {
+      wanted.report('assaultPolice'); // 2 stars: an escaped convict
+      wanted.seenAt(x, z);
+    },
+    wantedLevel: () => wanted.level,
   });
-  if (storyDone.includes(CASE_FLAGS.jailed)) caseStory.enterPrison(false);
-  inCustody = () => arrest.running || caseStory.busy;
+  caseStoryRef = caseStory;
+  if (storyDone.includes(CASE_FLAGS.jailed) && !storyDone.includes(BREAK_FLAGS.escaped)) caseStory.enterPrison(false);
+  inCustody = () => arrest.running || caseStory.busy || caseStory.breakout.busy;
   const locked = () => arrest.inCell || caseStory.inPrison; // no phone, no big map
   const devScene = import.meta.env.DEV ? new URLSearchParams(location.search).get('scene') : null;
   let devArrest = devScene === 'arrest';
-  let devCase = devScene === 'dinner' || devScene === 'trial' || devScene === 'prison' ? devScene : null;
+  let devCase = devScene && ['dinner', 'trial', 'prison', 'train', 'riot', 'sekar'].includes(devScene) ? devScene : null;
   let devLastRide = devScene === 'lastride';
   let devClicked = false;
   if (devLastRide || devArrest || devCase) {
@@ -1359,9 +1369,19 @@ async function main() {
         player.placeAt(caseStory.cafeFront, 0);
       } else if (devCase === 'trial') caseStory.trial();
       else {
+        // train: friends with Selvam, 10 am · riot: all lessons done, at the mat · sekar: escaped, at Koyambedu
         storyDone.push(CASE_FLAGS.trial, CASE_FLAGS.jailed);
-        skipTo(16);
-        caseStory.enterPrison(true);
+        if (devCase !== 'prison') storyDone.push(CASE_FLAGS.friend);
+        if (devCase === 'riot' || devCase === 'sekar') storyDone.push(BREAK_FLAGS.lesson(1), BREAK_FLAGS.lesson(2), BREAK_FLAGS.lesson(3));
+        if (devCase === 'sekar') {
+          storyDone.push(BREAK_FLAGS.escaped);
+          skipTo(5);
+          player.placeAt(caseStory.breakout.sekarSpot.clone().add(new THREE.Vector3(0, 0.3, 6)), Math.PI);
+        } else {
+          skipTo(devCase === 'prison' ? 16 : devCase === 'riot' ? 22 : 10);
+          caseStory.enterPrison(devCase === 'prison');
+          if (devCase === 'riot') player.placeAt(P(PRISON_SPOTS.mat.x + 1, 0.3, PRISON_SPOTS.mat.z), 0);
+        }
       }
       devCase = null;
     }
@@ -1759,12 +1779,13 @@ async function main() {
       let crime = false;
       let copHit = false;
       for (const ref of struck.hits) {
+        if (caseStory.breakout.struck(ref, struck.move)) continue;
         if (ref instanceof Npc) {
           const line = ref.struck(struck.move, BEATEN);
           if (line) hud.say(ref.name, line);
           crime = true;
         } else {
-          police.hitOfficer(ref, struck.move, player.position);
+          police.hitOfficer(ref as Officer, struck.move, player.position);
           copHit = true;
         }
       }

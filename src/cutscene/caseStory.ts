@@ -11,6 +11,7 @@ import { Actor } from './actor';
 import { K, lakshmiAsset, trialScene, type LastWords } from './court';
 import type { CutScene, Director, Line, Shot } from './director';
 import { P, PRISON_SPOTS, buildPrison } from './prison';
+import { Breakout } from './breakout';
 
 /**
  * After bail (arrest.ts): Lakshmi asks him to meet her at Thinnai Cafe at night, and there he
@@ -122,6 +123,9 @@ export interface CaseContext {
   save: () => void;
   /** The shared off-map room light (see ArrestContext.lamp). */
   lamp: THREE.PointLight;
+  /** Wanted stars + the search circle at (x, z) (after the escape). */
+  hunted: (x: number, z: number) => void;
+  wantedLevel: () => number;
 }
 
 const v3 = () => new THREE.Vector3();
@@ -135,9 +139,12 @@ export class CaseStory {
   private lakshmi: Actor | null = null;
   private prison: { actors: Actor[]; selvam: Actor; messIn: number; talks: number; setNight: (n: number) => void } | null = null;
   private prisonBuilt: ((n: number) => void) | null = null;
+  /** Training, the riot and the escape, then Sekar (breakout.ts). */
+  readonly breakout: Breakout;
 
   constructor(c: CaseContext) {
     this.c = c;
+    this.breakout = new Breakout(c, () => this.prison?.selvam ?? null, () => this.leavePrison());
     // The cafe's left table: Lakshmi on its far chair, his chair beside it (cafes.ts table()).
     const f = frame(CAFE_LOTS()[CAFE_INDEX]);
     const out = f.at(0, -1).sub(f.at(0, 0)).normalize();
@@ -161,6 +168,8 @@ export class CaseStory {
 
   /** Where the story wants him next (map marker + route), or null. */
   target(hour: number): { x: number; z: number; kind: 'drop' } | null {
+    const b = this.breakout.target();
+    if (b) return b;
     if (this.inPrison || this.busy || !this.c.has('arrested')) return null;
     if (!this.c.has(FLAGS.truth)) return { x: this.cafe.table.x, z: this.cafe.table.z, kind: 'drop' };
     if (!this.c.has(FLAGS.trial) && hour >= TRIAL_FROM && hour < TRIAL_UNTIL) return { x: this.c.stationGate.x, z: this.c.stationGate.z, kind: 'drop' };
@@ -168,10 +177,13 @@ export class CaseStory {
   }
 
   targetName(hour: number) {
+    if (this.breakout.target()) return 'Koyambedu Market (Sekar)';
     return this.target(hour) && !this.c.has(FLAGS.truth) ? CAFE_NAME : 'Mylapore Police Station';
   }
 
   mission(hour: number): string | null {
+    const b = this.breakout.mission(this.inPrison);
+    if (b) return b;
     if (this.prison) return this.c.has(FLAGS.friend) ? CASE_TEXT.missionFriend : CASE_TEXT.missionPrison;
     if (!this.c.has('arrested') || this.c.has(FLAGS.trial)) return null;
     if (!this.c.has(FLAGS.truth)) return CASE_TEXT.missionDinner(hour);
@@ -180,9 +192,11 @@ export class CaseStory {
 
   /** What E does here (on foot), if anything. */
   prompt(hour: number, onFoot: boolean): string | null {
-    if (!onFoot || this.busy) return null;
+    if (!onFoot || this.busy || this.breakout.busy) return null;
     const p = this.c.player.position;
     const near = (q: THREE.Vector3, r = NEAR) => Math.hypot(p.x - q.x, p.z - q.z) < r;
+    const b = this.breakout.prompt(hour, !!this.prison);
+    if (b || this.breakout.active) return b;
     if (this.prison) {
       if (near(this.prison.selvam.root.position, 1.8)) return `E - Talk to ${SELVAM}`;
       if (near(P(PRISON_SPOTS.mess.x, 0, PRISON_SPOTS.mess.z), 1.8)) return this.prison.messIn > 0 ? 'Mess: next helping later' : 'E - Saapadu (prison mess)';
@@ -200,7 +214,7 @@ export class CaseStory {
   update(dt: number, input: Input, hour: number, onFoot: boolean, ready: boolean, night: number) {
     if (this.lakshmi && !this.busy) this.lakshmi.update(dt);
     if (this.prison) {
-      for (const a of this.prison.actors) a.update(dt);
+      if (!this.busy) for (const a of this.prison.actors) a.update(dt); // (our cutscenes tick them themselves)
       this.prison.messIn = Math.max(0, this.prison.messIn - dt);
       this.prison.setNight(night);
       this.c.lamp.intensity = 900 * night; // the yard's floodlights
@@ -212,6 +226,7 @@ export class CaseStory {
     if (!this.prison && this.c.has('arrested') && !this.c.has(FLAGS.truth)) this.cafeLakshmi(hour);
     // Trial day, too late: the police come for him wherever he is.
     if (!this.prison && ready && !this.busy && this.c.has(FLAGS.truth) && !this.c.has(FLAGS.trial) && hour >= TRIAL_AUTO && hour < TRIAL_UNTIL) this.trial();
+    if (this.breakout.update(dt, input, hour, !!this.prison, ready && onFoot && !this.busy)) return;
     if (!input.wasPressed('KeyE') || !ready) return;
     const prompt = this.prompt(hour, onFoot);
     if (!prompt) return;
@@ -541,6 +556,7 @@ export class CaseStory {
     window.setTimeout(() => {
       this.c.skipTo(6);
       this.c.rest();
+      this.breakout.rested();
       player.forceAction('stand_up', 0.1, 'idle');
       director.caption('PUZHAL  ·  kaalai 6 mani, count');
       window.setTimeout(() => director.caption(null), 3500);
@@ -548,6 +564,13 @@ export class CaseStory {
       this.busy = false;
       this.c.save();
     }, 1800);
+  }
+
+  /** Out over the wall: the prison's people go (the buildings stay off the map, unseen). */
+  private leavePrison() {
+    for (const a of this.prison?.actors ?? []) a.dispose();
+    this.prison = null;
+    this.c.lamp.intensity = 0;
   }
 
   private light(at: THREE.Vector3, intensity: number, reach: number) {
