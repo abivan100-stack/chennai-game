@@ -3,7 +3,7 @@ Put a rigged character (a Mixamo-named rig with its own rest pose / extra twist 
 Biped rig) on the hero's Mixamo skeleton, so every hero clip plays on it unchanged (run headless;
 scripts/build-models.mjs calls this).
 
-  blender -b --factory-startup --python scripts/blender/fit_to_hero_rig.py -- REF.fbx IN.fbx TEXDIR OUT.glb [--drop REGEX] [--normals] [--no-aim REGEX] [--half-aim REGEX]
+  blender -b --factory-startup --python scripts/blender/fit_to_hero_rig.py -- REF.fbx IN.fbx TEXDIR OUT.glb [--drop REGEX] [--normals] [--no-aim REGEX] [--half-aim REGEX] [--any-tex]
 
 --drop: meshes whose name matches are removed (eyelashes, teeth, corneas: unseen at game distance).
 
@@ -26,6 +26,7 @@ from mathutils import Matrix, Quaternion, Vector
 argv = sys.argv[sys.argv.index("--") + 1 :]
 ref_path, src_path, tex_dir, dst = argv[:4]
 normals = "--normals" in argv  # keep normal maps (the hero: skin pores, knit, denim)
+any_tex = "--any-tex" in argv  # one-texture models (scans) whose map isn't named *_color: keep it
 drop = re.compile(argv[argv.index("--drop") + 1], re.I) if "--drop" in argv else None
 # --no-aim: Mixamo bones left in the body's own rest pose instead of turned onto the Mixamo lines.
 # For a body that already stands upright and flat-footed (MPFB) whose spine / ankle-to-toe joints
@@ -213,7 +214,7 @@ for mat in bpy.data.materials:
             continue
         base = os.path.basename(n.image.filepath.replace("\\", "/"))
         low = base.lower()
-        if "_color" not in low and not (normals and "_normal" in low):
+        if not any_tex and "_color" not in low and not (normals and "_normal" in low):
             nt.nodes.remove(n)
             continue
         stem = os.path.splitext(base)[0]

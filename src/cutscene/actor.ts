@@ -45,11 +45,13 @@ export class Actor {
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
   private stoop = 0;
+  /** Radians the head (and a little of the spine) hangs forward: a body that can't hold itself up. */
+  slump = 0;
 
   constructor(scene: THREE.Scene, asset: CharacterAsset, opts: ActorOptions) {
     this.name = opts.name;
     this.body = cloneSkinned(asset.scene);
-    const build = asset.mixamo ? varyLook(this.body, asset, opts.seed ?? opts.name, !!asset.female) : 1;
+    const build = asset.mixamo && !asset.authored ? varyLook(this.body, asset, opts.seed ?? opts.name, !!asset.female) : 1;
     if (opts.hair !== undefined) {
       this.body.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
@@ -60,7 +62,9 @@ export class Actor {
     this.root.add(this.body);
     this.root.scale.set(s * build, s, s * build);
     this.body.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) o.castShadow = SKIN_SHADOW;
+      if (!(o as THREE.Mesh).isMesh) return;
+      o.castShadow = SKIN_SHADOW;
+      o.frustumCulled = false; // posed far from the bind pose (lying, kneeling): its bounds would cull it in close-ups
     });
     scene.add(this.root);
     this.animator = new Animator(this.body, asset.clips);
@@ -105,6 +109,7 @@ export class Actor {
   }
 
   play(clip: string, opts: PlayOptions = {}) {
+    if (this.disposed) return; // a scene's delayed cue can land after it was skipped
     this.animator.play(clip, { fade: 0.4, ...opts });
     this.animator.setSpeed(1);
   }
@@ -159,6 +164,16 @@ export class Actor {
       const spine = this.body.getObjectByName('Spine2');
       if (spine) spine.rotation.x += this.stoop;
     }
+    if (this.slump) {
+      // Limp: head dropped forward and to one side, shoulders sagging (someone who isn't sitting up by himself).
+      const head = this.body.getObjectByName('Head');
+      const spine = this.body.getObjectByName('Spine1');
+      if (head) {
+        head.rotation.x += this.slump;
+        head.rotation.z += this.slump * 0.5;
+      }
+      if (spine) spine.rotation.x += this.slump * 0.4;
+    }
     if (this.seat) {
       // Pin the hips onto the seat (the clip's own hip height doesn't match the bench).
       const { on, hips, yaw } = this.seat;
@@ -181,7 +196,9 @@ export class Actor {
     }
   }
 
+  private disposed = false;
   dispose() {
+    this.disposed = true;
     this.animator.dispose();
     this.root.removeFromParent();
   }

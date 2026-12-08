@@ -92,49 +92,85 @@ export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext
   return t;
 }
 
-/** Tamil Nadu Police jeep (Bolero-style): white with POLICE decals and a red/blue light bar. */
+/**
+ * Tamil Nadu police patrol jeep (an open Gypsy-style 4x4, as the patrol units in Chennai): dark
+ * green body with flared black arches, round headlamps and a slatted grille, a grey canvas soft-top
+ * over the back with clear side curtains, open front doorways, white POLICE / PATROL panels on the
+ * doors, a red-white-blue light bar on the roof.
+ */
 export function policeModel(group: THREE.Group, plate = randomPlate('government')): VehicleModel {
-  const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.45, metalness: 0.2 });
-  add(group, [rbox(1.78, 1.0, 4.1, 0.1, 0, 0.95, 0), rbox(1.7, 0.08, 2.6, 0.04, 0, 2.05, -0.5)], white);
+  const green = new THREE.MeshStandardMaterial({ color: 0x0f4a3a, roughness: 0.35, metalness: 0.35 });
+  // Body: the tub (bonnet to tailgate), its slightly narrower top edge and the bonnet's raised centre.
   add(group, [
-    box(1.84, 0.3, 4.12, 0, 0.55, 0), // dark lower band
-    box(1.8, 0.2, 0.2, 0, 0.5, 2.08), // bumpers
-    box(1.8, 0.2, 0.2, 0, 0.5, -2.08),
-    box(1.2, 0.3, 0.04, 0, 0.95, 2.06), // grille
-    box(0.06, 0.6, 0.06, 0.82, 1.75, 0.78), // pillars
-    box(0.06, 0.6, 0.06, -0.82, 1.75, 0.78),
-    box(1.0, 0.08, 0.3, 0, 2.12, 0.3), // light bar base
+    rbox(1.6, 0.72, 3.86, 0.07, 0, 0.86, 0),
+    rbox(1.5, 0.08, 1.0, 0.03, 0, 1.25, 1.42), // bonnet bulge
+    rbox(1.62, 0.06, 0.06, 0.02, 0, 1.24, 0.82), // scuttle at the windscreen
+  ], green);
+  const canvas = new THREE.MeshStandardMaterial({ color: 0x8e9286, roughness: 0.95 });
+  // Soft-top: over the back and the front seats, open doorways at the front.
+  add(group, [
+    rbox(1.58, 0.82, 2.0, 0.05, 0, 1.63, -0.95), // the back, down to the tub
+    rbox(1.58, 0.06, 1.0, 0.03, 0, 2.03, 0.45), // roof over the front seats
+    box(0.05, 0.8, 0.05, 0.77, 1.63, 0.06), // B-pillar hoops
+    box(0.05, 0.8, 0.05, -0.77, 1.63, 0.06),
+  ], canvas);
+  // Side curtains: clear plastic windows in the canvas, and the rear flap.
+  const curtain = new THREE.MeshStandardMaterial({ color: 0xc9cbbd, roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.55 });
+  add(group, [box(0.02, 0.38, 1.2, 0.8, 1.72, -0.9), box(0.02, 0.38, 1.2, -0.8, 1.72, -0.9), box(1.1, 0.4, 0.02, 0, 1.72, -1.96)], curtain, false);
+  add(group, [
+    box(1.66, 0.22, 0.14, 0, 0.55, 1.98), // bumpers
+    box(1.66, 0.22, 0.14, 0, 0.55, -1.98),
+    box(1.22, 0.42, 0.04, 0, 0.98, 1.94), // grille
+    ...[-0.4, -0.24, -0.08, 0.08, 0.24, 0.4].map((x) => box(0.05, 0.36, 0.05, x, 0.98, 1.965)), // slats
+    // Flared black arches over the four wheels.
+    ...[[0.82, 1.2], [-0.82, 1.2], [0.82, -1.2], [-0.82, -1.2]].map(([x, z]) => box(0.12, 0.12, 0.95, x, 0.86, z)),
+    box(0.05, 0.62, 0.05, 0.74, 1.55, 0.84), // windscreen frame
+    box(0.05, 0.62, 0.05, -0.74, 1.55, 0.84),
+    box(1.52, 0.05, 0.05, 0, 1.86, 0.84),
+    box(0.5, 0.14, 0.4, 0.3, 1.35, 0.4), // seats seen through the open doorways
+    box(0.5, 0.14, 0.4, -0.3, 1.35, 0.4),
+    box(0.5, 0.5, 0.08, 0.3, 1.6, 0.2),
+    box(0.5, 0.5, 0.08, -0.3, 1.6, 0.2),
+    box(0.06, 0.22, 0.08, 0.9, 1.5, 0.7), // mirrors
+    box(0.06, 0.22, 0.08, -0.9, 1.5, 0.7),
+    box(0.9, 0.08, 0.32, 0, 2.1, 0.62), // light bar base
   ], trim());
-  add(group, [rbox(1.66, 0.62, 2.55, 0.08, 0, 1.75, -0.48)], glass(), false);
+  add(group, [box(1.42, 0.52, 0.03, 0, 1.55, 0.86)], glass(), false);
   const red = new THREE.MeshStandardMaterial({ color: 0xc00000, emissive: 0xff0000, emissiveIntensity: 0 });
   const blue = new THREE.MeshStandardMaterial({ color: 0x0030c0, emissive: 0x2060ff, emissiveIntensity: 0 });
-  add(group, [box(0.42, 0.14, 0.26, 0.24, 2.23, 0.3)], red, false);
-  add(group, [box(0.42, 0.14, 0.26, -0.24, 2.23, 0.3)], blue, false);
-  const decal = canvasTex(512, 96, (g) => {
+  add(group, [box(0.34, 0.15, 0.28, 0.27, 2.21, 0.62)], red, false);
+  add(group, [box(0.34, 0.15, 0.28, -0.27, 2.21, 0.62)], blue, false);
+  add(group, [box(0.2, 0.15, 0.28, 0, 2.21, 0.62)], new THREE.MeshStandardMaterial({ color: 0xf2f2f2, emissive: 0xffffff, emissiveIntensity: 0.15 }), false);
+  // Door panels: a white sweep with POLICE in red and PATROL under it, Tamil on the bonnet sides.
+  const decal = canvasTex(512, 160, (g) => {
+    g.fillStyle = '#0f4a3a';
+    g.fillRect(0, 0, 512, 160);
     g.fillStyle = '#f4f4f0';
-    g.fillRect(0, 0, 512, 96);
-    g.fillStyle = '#b8141c';
-    g.fillRect(0, 70, 512, 10);
-    g.fillStyle = '#0d2c7a';
-    g.font = '800 46px system-ui, sans-serif';
+    g.beginPath();
+    g.moveTo(0, 20); g.lineTo(512, 0); g.lineTo(512, 112); g.lineTo(0, 132); g.closePath();
+    g.fill();
+    g.fillStyle = '#c8141c';
+    g.font = '900 64px system-ui, sans-serif';
     g.textBaseline = 'middle';
-    g.fillText('POLICE', 20, 38);
-    g.font = '700 34px "Nirmala UI", "Latha", "Noto Sans Tamil", sans-serif';
-    g.fillText('காவல்', 250, 40);
+    g.fillText('POLICE', 40, 58);
+    g.fillStyle = '#123b8f';
+    g.font = '700 26px system-ui, sans-serif';
+    g.fillText('PATROL  ·  காவல் ரோந்து', 44, 106);
   });
   const decalMat = new THREE.MeshStandardMaterial({ map: decal, roughness: 0.5 });
   for (const sx of [1, -1]) {
-    const d = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.5), decalMat);
-    d.position.set(sx * 0.9, 1.05, -0.2);
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.5), decalMat);
+    d.position.set(sx * 0.805, 0.98, -0.25);
     d.rotation.y = (sx * Math.PI) / 2;
     group.add(d);
   }
   const hl = headlight();
   const tl = taillight();
-  add(group, [box(0.3, 0.18, 0.05, 0.62, 1.05, 2.06), box(0.3, 0.18, 0.05, -0.62, 1.05, 2.06)], hl, false);
-  add(group, [box(0.2, 0.3, 0.05, 0.75, 1.05, -2.06), box(0.2, 0.3, 0.05, -0.75, 1.05, -2.06)], tl, false);
-  addPlates(group, plate, 'government', { y: 0.55, z: 2.19 }, { y: 0.75, z: -2.19 }, 0.5);
-  return { wheels: wheels(group, 0.36, [[0.8, 1.35], [-0.8, 1.35], [0.8, -1.35], [-0.8, -1.35]]), wheelR: 0.36, lights: [hl, tl], beacons: [red, blue] };
+  // Round headlamps, small square tail lamps.
+  add(group, [0.55, -0.55].map((x) => flat(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 14).rotateX(Math.PI / 2).translate(x, 1.0, 1.95))), hl, false);
+  add(group, [box(0.16, 0.22, 0.05, 0.68, 0.98, -1.95), box(0.16, 0.22, 0.05, -0.68, 0.98, -1.95)], tl, false);
+  addPlates(group, plate, 'government', { y: 0.55, z: 2.06 }, { y: 0.8, z: -1.99 }, 0.5);
+  return { wheels: wheels(group, 0.36, [[0.78, 1.2], [-0.78, 1.2], [0.78, -1.2], [-0.78, -1.2]], 0.26), wheelR: 0.36, lights: [hl, tl], beacons: [red, blue] };
 }
 
 // Glossy enough to carry the sky's reflection and a sharp sun highlight, like polished paint.

@@ -139,6 +139,12 @@
       #cine-cap { position: absolute; left: 4vw; top: calc(var(--bar) + 3vh); font: 600 15px system-ui, sans-serif; letter-spacing: 3px; color: #fff;
         text-shadow: 0 1px 6px #000; opacity: 0; transition: opacity 1.4s; }
       #cine-cap.show { opacity: 0.92; }
+      #cine-ask { position: absolute; left: 50%; bottom: calc(var(--bar) + 2vh); transform: translateX(-50%); width: min(720px, 90vw); padding: 14px 18px;
+        background: #000c; border: 1px solid #f2c20066; border-radius: 10px; color: #fff; display: none; }
+      #cine-ask.show { display: block; }
+      #cine-ask .a-q { font: 700 17px system-ui, sans-serif; color: #f2c200; margin-bottom: 8px; }
+      #cine-ask .a-o { font: 500 16px/1.6 system-ui, sans-serif; }
+      #cine-ask .a-k { font: 400 12px system-ui, sans-serif; color: #aaa; margin-top: 6px; }
       #cine-skip { position: absolute; right: 3vw; bottom: calc(var(--bar) + 2vh); font: 500 12px system-ui, sans-serif; color: #fff9; display: none; align-items: center; gap: 8px; --p: 0; }
       body.cinema #cine-skip { display: flex; }
       #cine-skip i { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(#f2c200 calc(var(--p) * 360deg), #fff3 0); }
@@ -210,6 +216,7 @@
       <div id="cine-cap"></div>
       <div id="cine-title"></div>
       <div id="cine-sub"></div>
+      <div id="cine-ask"></div>
       <div id="cine-skip"><i></i>Hold SPACE to skip</div>
     </div>
     <div id="debug" class="ui">

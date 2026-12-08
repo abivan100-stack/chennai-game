@@ -38,9 +38,15 @@ export class Economy {
     return true;
   }
 
-  /** Pay towards the loan; limited by cash and what's owed. Returns the amount actually paid. */
+  /**
+   * The last part of the kadan that can't be paid in cash: the story's last ride settles it
+   * (set by the game each frame; 0 = all of it can be paid). No daily due on it either.
+   */
+  hold = 0;
+
+  /** Pay towards the loan; limited by cash and what's owed (above `hold`). Returns the amount actually paid. */
   pay(amount: number) {
-    const paid = Math.max(0, Math.min(amount, this.cash, this.loan));
+    const paid = Math.max(0, Math.min(amount, this.cash, this.loan - this.hold));
     this.cash -= paid;
     this.loan -= paid;
     this.paidToday += paid;
@@ -122,7 +128,8 @@ export class Economy {
 
   /** Still owed for today. */
   get dueToday() {
-    return this.loan > 0 ? Math.max(0, Math.min(DAILY_DUE, this.loan) - this.paidToday) : 0;
+    const owed = this.loan - this.hold;
+    return owed > 0 ? Math.max(0, Math.min(DAILY_DUE, owed) - this.paidToday) : 0;
   }
 
   get paidOff() {

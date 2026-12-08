@@ -97,6 +97,8 @@ export class Director {
   private readonly title = document.getElementById('cine-title')!;
   private readonly skip = document.getElementById('cine-skip')!;
   private line: Line | null = null;
+  /** Slow motion: the game multiplies its frame time by this while a scene plays (1 = normal). */
+  timeScale = 1;
 
   constructor(camera: THREE.PerspectiveCamera, hooks: DirectorHooks) {
     this.camera = camera;
@@ -151,6 +153,27 @@ export class Director {
     this.title.classList.add('show');
   }
 
+  private asking: { n: number; pick: (i: number) => void } | null = null;
+  private wall = 0; // real seconds while asking (the scene clock is paused)
+
+  /**
+   * A choice for the player: the scene clock stops, the options show (keys 1..n), and pick(i)
+   * runs with the chosen index; then the scene goes on. Reactions can be shown with say().
+   */
+  ask(question: string, options: string[], pick: (i: number) => void) {
+    const el = document.getElementById('cine-ask')!;
+    const div = (cls: string, text: string) => Object.assign(document.createElement('div'), { className: cls, textContent: text });
+    el.replaceChildren(div('a-q', question), ...options.map((o, i) => div('a-o', `${i + 1}   ${o}`)), div('a-k', `Press 1-${options.length}`));
+    el.classList.add('show');
+    this.showLine(null);
+    this.asking = { n: options.length, pick };
+  }
+
+  /** A line of dialogue now (on top of the scene's own), for `dur` seconds of scene time. */
+  say(who: string, line: string, en: string, dur = 3.5) {
+    this.scene?.lines.push({ at: this.t, dur, who, line, en });
+  }
+
   /** Small caption at the top left ("Mylapore, Chennai · kaalai 6:20"). */
   caption(text: string | null) {
     const el = document.getElementById('cine-cap')!;
@@ -165,16 +188,31 @@ export class Director {
   update(dt: number, input: Input) {
     const s = this.scene;
     if (!s) return this.blendOut(dt);
-    this.t += dt;
-    while (this.cueI < s.cues.length && s.cues[this.cueI].at <= this.t) s.cues[this.cueI++].run();
-    if (this.scene !== s) return; // a cue ended it
-    s.tick?.(dt, this.t);
-    this.showLine(s.lines.find((l) => this.t >= l.at && this.t < l.at + l.dur) ?? null);
+    if (this.asking) {
+      // Waiting on the player: the scene clock holds (actors keep breathing, the camera stays on
+      // its shot), no skipping past a choice.
+      this.wall += dt;
+      const a = this.asking;
+      for (let i = 0; i < a.n; i++) {
+        if (!input.wasPressed(`Digit${i + 1}`)) continue;
+        this.asking = null;
+        document.getElementById('cine-ask')!.classList.remove('show');
+        a.pick(i);
+        break;
+      }
+      s.tick?.(dt, this.t);
+    } else {
+      this.t += dt;
+      while (this.cueI < s.cues.length && s.cues[this.cueI].at <= this.t) s.cues[this.cueI++].run();
+      if (this.scene !== s) return; // a cue ended it
+      s.tick?.(dt, this.t);
+      this.showLine(s.lines.find((l) => this.t >= l.at && this.t < l.at + l.dur) ?? null);
 
-    // Hold Space to skip (a tap does nothing: no accidental skips).
-    this.skipHeld = input.isDown('Space') ? this.skipHeld + dt : Math.max(0, this.skipHeld - dt * 2);
-    this.skip.style.setProperty('--p', String(Math.min(1, this.skipHeld / SKIP_HOLD)));
-    if (this.skipHeld >= SKIP_HOLD) return this.finish(true);
+      // Hold Space to skip (a tap does nothing: no accidental skips).
+      this.skipHeld = input.isDown('Space') ? this.skipHeld + dt : Math.max(0, this.skipHeld - dt * 2);
+      this.skip.style.setProperty('--p', String(Math.min(1, this.skipHeld / SKIP_HOLD)));
+      if (this.skipHeld >= SKIP_HOLD) return this.finish(true);
+    }
 
     const shot = [...s.shots].reverse().find((sh) => this.t >= sh.at) ?? s.shots[0];
     const k = ease(shot.ease ?? 'inOut', (this.t - shot.at) / shot.dur);
@@ -183,7 +221,7 @@ export class Director {
     const fov = THREE.MathUtils.lerp(shot.from.fov ?? this.baseFov, shot.to.fov ?? shot.from.fov ?? this.baseFov, k);
     // Handheld: a few slow, unrelated sines (never a perfectly locked frame, never shaky).
     const sway = HANDHELD * (shot.sway ?? 1);
-    const t = this.t;
+    const t = this.t + this.wall; // the handheld drift goes on while a choice waits
     this.pos.x += Math.sin(t * 0.61 + 1.3) * sway + Math.sin(t * 1.37) * sway * 0.35;
     this.pos.y += Math.sin(t * 0.83 + 0.4) * sway * 0.7;
     this.pos.z += Math.sin(t * 0.47 + 2.1) * sway;
@@ -206,6 +244,7 @@ export class Director {
     const s = this.scene;
     if (!s) return;
     this.scene = null;
+    this.timeScale = 1;
     this.showLine(null);
     this.showTitle(null);
     this.caption(null);

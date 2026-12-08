@@ -104,6 +104,11 @@ export class PlayerController {
     this.ctrl.setCharacterMass(80);
 
     this.model.add(hero.scene);
+    // Skinned meshes cull against their standing bind-pose bounds: kneeling, sitting or lying, the
+    // head drops out of that sphere and vanished in close-ups. The hero is always near the camera.
+    hero.scene.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) o.frustumCulled = false;
+    });
     this.attachModel();
     scene.add(this.mesh);
     this.animator = new Animator(hero.scene, hero.clips);

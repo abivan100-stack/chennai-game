@@ -18,6 +18,8 @@ export interface CharacterAsset {
   female?: boolean;
   /** Photo-real face: look.ts adds no accessories. */
   realistic?: boolean;
+  /** A story character made for her part (Lakshmi): shown exactly as authored, never varied. */
+  authored?: boolean;
 }
 /** The hero's Mixamo walk / run cover this much ground per second at 1x (as controller.ts CLIP_SPEED). */
 const MIXAMO_CLIP_SPEED = { walk: 1.63, run: 5.4 };
@@ -25,7 +27,7 @@ const MIXAMO_CLIP_SPEED = { walk: 1.63, run: 5.4 };
 /** Hero (Mixamo): one model file + one file per clip (clip name = file name). */
 const HERO = {
   model: 'hero.glb',
-  clips: ['idle', 'idle_stick', 'walk', 'run', 'jump', 'talk', 'yell', 'sit_down', 'stand_up', 'drive', 'swing', 'punch', 'combo', 'kick', 'block', 'death', 'kneel', 'kneel_idle', 'hit_react', 'sit_idle', 'push', 'hook', 'sit_talk', 'fall', 'pistol_run', 'hit_react2', 'sit_cough', 'sad', 'point'].map((c) => `${c}.glb`),
+  clips: ['idle', 'idle_stick', 'walk', 'run', 'jump', 'talk', 'yell', 'sit_down', 'stand_up', 'drive', 'swing', 'punch', 'combo', 'kick', 'block', 'death', 'kneel', 'kneel_idle', 'hit_react', 'sit_idle', 'push', 'hook', 'sit_talk', 'fall', 'pistol_run', 'hit_react2', 'sit_cough', 'sad', 'point', 'dig', 'argue'].map((c) => `${c}.glb`),
 };
 /** Hero clips baked onto every NPC rig at load: seated / driving poses and the police jab + hook. */
 const SHARED_WITH_NPCS = ['sit_down', 'drive', 'punch', 'sit_idle', 'sit_talk', 'hook'];
@@ -51,11 +53,13 @@ export const NPC_MODELS = {
   sfWoman2: { file: 'npc-sf-modern-indian-woman-2.glb', rig: 'mixamo' }, // bright top, printed trousers
   sfOffice: { file: 'npc-sf-indian-office-woman.glb', rig: 'mixamo' }, // denim dress
   sfHoodie: { file: 'npc-sf-indian-teenager-woman-in-hoodie.glb', rig: 'mixamo' }, // printed hoodie
+  // Advocate Lakshmi (story): made in-house with MPFB2 (scripts/blender/make_lakshmi_mpfb.py), on the hero skeleton.
+  lakshmi: { file: 'npc-lakshmi.glb', rig: 'mixamo' },
 } as const;
 /** NPCs who are women (the rest are men). */
-const FEMALE: string[] = ['sfWoman', 'sfWoman2', 'sfOffice', 'sfHoodie'];
+const FEMALE: string[] = ['sfWoman', 'sfWoman2', 'sfOffice', 'sfHoodie', 'lakshmi'];
 /** Photo-real faces: no added moustache / bindi / glasses (those suit the low-detail faces only). */
-const REALISTIC = (id: string) => id.startsWith('sf');
+const REALISTIC = (id: string) => id.startsWith('sf') || id === 'lakshmi';
 /** Mixamo NPCs: hero clip -> the name NPC code plays (plus every hero clip under its own name). */
 const MIXAMO_AS: Record<string, string> = { hit_react: 'hit', death: 'fall', talk: 'wave', idle: 'idle2' };
 export type NpcModelId = keyof typeof NPC_MODELS;
@@ -145,7 +149,7 @@ export async function loadCharacters() {
       a.clips = fitHipsTo(a.clips, hero.scene, a.scene);
       matte(a.scene);
       if (id === 'police') applyPoliceLook(a.scene);
-      Object.assign(a, { clipSpeed: MIXAMO_CLIP_SPEED, mixamo: true, female: FEMALE.includes(id), realistic: REALISTIC(id) });
+      Object.assign(a, { clipSpeed: MIXAMO_CLIP_SPEED, mixamo: true, female: FEMALE.includes(id), realistic: REALISTIC(id), authored: id === 'lakshmi' });
     }
   }
   return { hero, npcs };

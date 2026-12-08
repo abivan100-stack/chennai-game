@@ -25,6 +25,8 @@ export interface StoryMission {
   hours?: [number, number];
   /** Marigold garland on the auto for the ride. */
   garland?: boolean;
+  /** The passenger's body (an NPC model id); random if absent. */
+  model?: string;
   reward: number;
   lines: {
     offer: string; // phone notification
@@ -155,6 +157,35 @@ export const STORY_MISSIONS: StoryMission[] = [
     },
   },
 ];
+
+/**
+ * Chapter 1's last ride: it settles the last of the kadan, and it never gets past the forest (a
+ * lorry jumps the signal at the forest junction: cutscene/lastRide.ts takes over mid-ride). Offered at night only, by main.ts
+ * once only LAST_RIDE_KADAN is left; not part of STORY_ORDER.
+ */
+export const LAST_RIDE: StoryMission = {
+  id: 'lastride',
+  title: 'Kadaisi Sawaari',
+  passenger: 'Murugesan',
+  from: 'Luz Corner',
+  to: 'Kaadu Road (Perungudi)',
+  hours: [22.5, 1.5],
+  model: 'sfStriped',
+  reward: 500,
+  lines: {
+    offer: '📖 Kandasamy: Kadaisi sawaari. Luz Corner-la oru aal, kaadu road thaandi avan ooru. Idhu mudicha un kadan full-aa mudinjidum.',
+    pickup: 'Thambi, Perungudi kaadu road thaandi en ooru. Kadaisi bus pochu... raatri yaarum anga varamaattaanga, nalla velai neenga vandheenga.',
+    ride: [
+      'Murugesan: En ponnu-ku naalaiku birthday. Cake vaangitten, paaru! Strawberry, avalukku pidikkum.',
+      'Murugesan: Night shift mudinju varen. Avalukku ezhu vayasu, naan varra varaikkum thoonga maata.',
+      'Murugesan: Kaadu road-la light-e illa thambi. Paathu ponga, lorry ellam vegama varum.',
+      'Murugesan: Neenga nalla paiyan maadhiri irukeenga thambi. Kalyanam aacha?',
+      'Murugesan: Mella ponga thambi... cake kalanjida koodaadhu! (laughs)',
+    ],
+    success: '',
+    fail: '',
+  },
+};
 
 /** Did the ride pass? */
 export function judge(m: StoryMission, r: { onTime: boolean; bumps: number; reds: number }) {

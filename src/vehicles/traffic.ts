@@ -546,6 +546,12 @@ export class Traffic {
    * round the player (out of the camera's view when close), so every road has traffic.
    * view = the camera's forward on the ground.
    */
+  /**
+   * A story scene's empty road: vehicles inside this circle leave (even in view: set it under a
+   * black screen) and none are sent into it, until it's cleared. Ambulances too.
+   */
+  quiet: { x: number; z: number; r: number } | null = null;
+
   recycle(dt: number, player: THREE.Vector3, view: THREE.Vector3, hour = 12) {
     this.ambientCheck -= dt;
     if (this.ambientCheck > 0) return;
@@ -554,13 +560,15 @@ export class Traffic {
     const density = trafficDensity(hour);
     for (const veh of this.vehicles) {
       if (veh.mode !== 'ai') continue;
-      const want = veh.dense < density;
+      const q = this.quiet;
+      const hush = !!q && Math.hypot(veh.currPos.x - q.x, veh.currPos.z - q.z) < q.r;
+      const want = veh.dense < density && !hush;
       if (want !== veh.off) continue;
       const dx = veh.currPos.x - player.x;
       const dz = veh.currPos.z - player.z;
       const d = Math.hypot(dx, dz);
       const seen = d < DRAW_DIST && (d < 25 || (dx * view.x + dz * view.z) / d > 0.2);
-      if (seen) continue;
+      if (seen && !hush) continue;
       veh.off = !want;
       veh.body.setEnabled(want);
       if (!want) veh.group.visible = false;
@@ -581,6 +589,7 @@ export class Traffic {
       for (let tries = 0; tries < 10; tries++) {
         const b = this.streetBlocks[Math.floor(Math.random() * this.streetBlocks.length)];
         if (Math.hypot((b.x0 + b.x1) / 2 - player.x, (b.z0 + b.z1) / 2 - player.z) > AMBIENT_RING[1] + 40) continue;
+        if (this.quiet && Math.hypot((b.x0 + b.x1) / 2 - this.quiet.x, (b.z0 + b.z1) / 2 - this.quiet.z) < this.quiet.r + 60) continue;
         const path = blockRoute(b.i, b.j);
         const s0 = Math.random() * path.length;
         path.at(s0, this.pos, this.dir);

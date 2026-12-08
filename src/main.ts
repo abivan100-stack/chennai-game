@@ -10,6 +10,11 @@ import { createRenderer, setRenderScale } from './core/renderer';
 import { PostFx } from './core/post';
 import { Director } from './cutscene/director';
 import { openingScene } from './cutscene/opening';
+import { LastRide } from './cutscene/lastRide';
+import { ARREST_HOUR, ARREST_MESSAGES, Arrest, CALL_HOUR, CASE_MISSION, NEWS_HOUR } from './cutscene/arrest';
+import { CaseStory, FLAGS as CASE_FLAGS } from './cutscene/caseStory';
+import { BREAK_FLAGS } from './cutscene/breakout';
+import { P, PRISON_SPOTS } from './cutscene/prison';
 import { Profiler } from './ui/profiler';
 import { chunkStaticMeshes } from './world/chunk';
 import { Crowd } from './npcs/crowd';
@@ -36,13 +41,14 @@ import { BigMap, fmtDist } from './ui/bigMap';
 import { drawTownMap, type Dest } from './ui/mapArt';
 import { Phone, type NavInfo, type Place } from './ui/phone';
 import { Economy } from './missions/economy';
-import { LENDER, MSG_FINE_ON_LOAN, MSG_LENDER_HELLO, MSG_MISSED, MSG_PAID, MSG_PAID_OFF, MSG_WELCOME, MSG_WELCOME_BACK, UNCLE } from './missions/data';
+import { LENDER, MSG_LAST_RIDE_DONE, MSG_LAST_RIDE_HINT, MSG_FINE_ON_LOAN, MSG_LENDER_HELLO, MSG_MISSED, MSG_PAID, MSG_PAID_OFF, MSG_WELCOME, MSG_WELCOME_BACK, UNCLE } from './missions/data';
 import { clearSave, loadSave, writeSave } from './core/save';
 import { RENT, Rent } from './missions/rent';
-import { GANESH_ORDER, LOGISTICS_ORDER, STORY_ORDER, nextStory, storyTitle } from './missions/storyMissions';
+import { GANESH_ORDER, LAST_RIDE, LOGISTICS_ORDER, STORY_ORDER, inHours, nextStory, storyTitle } from './missions/storyMissions';
 import { QuestRunner } from './missions/questRunner';
 import { BAG_PRICE, BAG_SLOTS, Bag } from './player/bag';
 import { BAG_LINES } from './world/food';
+import { DAILY_DUE } from './missions/economy';
 import { DRIVERS, Fleet, TRAITS, UNITS, WAREHOUSE_PRICE, type UnitKind } from './missions/fleet';
 import { DEALER_STOCK, DELIVER_HOME, PAINTS, PAINT_PRICE, UPGRADES, bumpDecel, fareFactor, fuelFactor } from './vehicles/garage';
 import { createDealer } from './world/dealer';
@@ -68,6 +74,7 @@ import { createLandmarks } from './world/landmarks';
 import { createTidelPark } from './world/tidel';
 import { createComplex } from './world/complex';
 import { createGuindy } from './world/guindy';
+import { createForest } from './world/forest';
 import { createKoyambedu } from './world/koyambedu';
 import { shopkeepers } from './npcs/shopkeepers';
 import { createCafes } from './world/cafes';
@@ -95,7 +102,7 @@ import { BEATEN, HORN_LINES } from './npcs/dialogue';
 import { CRASH_LINES, MSG_HOME_HINT, RECOVER_LINE, SLEEPY_LINE, SLEEP_SUB, SLEEP_TITLE } from './missions/data';
 import { HOSPITAL_SLEEP, Sleep } from './player/sleep';
 import { TIME_SCALE } from './world/sky';
-import { BUSTED_SUB, BUSTED_TITLE, HUNGRY_LINE, MSG_ESCALATE, MSG_THEFT_WARNING, ESCAPED_LINE, POLICE, STARVED_SUB, STARVED_TITLE, TIRED_LINE, WASTED_SUB, WASTED_TITLE } from './missions/data';
+import { BUSTED_SUB, BUSTED_TITLE, HELD_SUB, HELD_TITLE, RECAPTURED_SUB, HUNGRY_LINE, MSG_ESCALATE, MSG_THEFT_WARNING, ESCAPED_LINE, POLICE, STARVED_SUB, STARVED_TITLE, TIRED_LINE, WASTED_SUB, WASTED_TITLE } from './missions/data';
 import { ATTACK_COST, Energy, type Activity } from './player/energy';
 import { Meal } from './player/meal';
 import { createEateries, type Eatery } from './world/eateries';
@@ -108,6 +115,16 @@ const ENTER_RADIUS = 3; // metres from the auto to show "F - Get in"
 const INTRO_CLOCK_MIN = 6 * 60 + 42;
 /** Pedestrians keep out of this circle (m) round the auto while the opening plays. */
 const INTRO_QUIET_RADIUS = 20;
+/** The last ride: how battered the auto is after the lorry (condition %), and the save flags. */
+const LAST_RIDE_DENTED = 30;
+const LAST_RIDE_CRASHED = 'lastride_crash';
+const LAST_RIDE_HINTED = 'lastride_hint';
+/** The day after: the news, the missed calls, the arrest (cutscene/arrest.ts); save flags. */
+const ARREST_NEWS = 'arrest_news';
+const ARREST_CALL = 'arrest_call';
+const ARRESTED = 'arrested';
+/** The arrest waits until this hour at the latest (no police raid at midnight). */
+const ARREST_UNTIL = 20;
 /** Pushing the auto by hand: where you walk (auto's own frame: behind it, hands on the back) and how far you can fall behind before you let go. */
 const PUSH_SPOT = new THREE.Vector3(0, 0, -2.05);
 const PUSH_CLIP_SPEED = 1.2; // m/s the Pushing clip's steps are made for
@@ -286,6 +303,7 @@ async function main() {
   const tidel = createTidelPark(scene, world);
   const gated = createComplex(scene, world);
   const guindy = createGuindy(scene, world);
+  createForest(scene, world); // the scrub forest in the south-west corner (no lamps: the last ride ends there)
   const koyambedu = createKoyambedu(scene, world);
   const cafes = createCafes(scene, world);
   const besant = createBesantNagar(scene, world);
@@ -650,8 +668,10 @@ async function main() {
     spot: new THREE.Vector3(), seat: new THREE.Vector3(), seatYaw: 0, eatYaw: 0, table: new THREE.Vector3(),
   };
   type Officer = ReturnType<typeof police.officersOut>[number];
+  let caseStoryRef: CaseStory | null = null; // built later (needs the arrest wiring)
   /** Everyone the player can hit: pedestrians and officers on foot (built only mid-attack). */
-  const meleeTargets = (): Target<Npc | Officer>[] => [
+  const meleeTargets = (): Target<Npc | Officer | object>[] => [
+    ...(caseStoryRef?.breakout.targets() ?? []), // the training sack, Selvam sparring, the riot guard
     // Only people who are actually there (off-hours ones keep their spot, hidden).
     ...crowd.npcs.filter((npc) => npc.root.visible).map((npc) => ({ p: npc.root.position, ref: npc })),
     ...police.officersOut().map((o) => ({ p: o.root.position, ref: o })),
@@ -808,6 +828,7 @@ async function main() {
     if (passed && id === 'tidel') fleet.contract = true;
     if (passed && id === 'complaint') fleet.peace = true;
     if (passed && id === 'staffbus') fleet.busContract = true;
+    if (id === LAST_RIDE.id) settleKadan();
     storyRideIn = 90;
     phone.addMessage('Auto Anna', (passed ? STORY_RIDE_LINES.passed : STORY_RIDE_LINES.failed).replace('{title}', storyTitle(id)));
     saveNow();
@@ -1077,7 +1098,8 @@ async function main() {
   /** Arrested or shot down: fine, then released outside the station. */
   const knockOut = (cause: 'busted' | 'shot' | 'starved' | 'sleep') => {
     melee.reset(); // a punch clicked just before going down must not land after release
-    const fine = cause === 'busted' ? 500 * Math.max(1, wanted.level) : 300;
+    held = cause === 'busted' ? (recapture() ? 'recaptured' : null) : heldIn();
+    const fine = held ? 0 : cause === 'busted' ? 500 * Math.max(1, wanted.level) : 300;
     const { owed } = economy.charge(fine); // short of cash: Kandasamy pays the rest and adds it to the kadan
     showMoney();
     const [title, sub] = cause === 'busted' ? [BUSTED_TITLE, BUSTED_SUB] : cause === 'shot' ? [WASTED_TITLE, WASTED_SUB] : cause === 'sleep' ? [SLEEP_TITLE, SLEEP_SUB] : [STARVED_TITLE, STARVED_SUB];
@@ -1088,10 +1110,10 @@ async function main() {
       recoverFor = RECOVER_SECONDS;
     }
     const onLoan = owed > 0 ? ` Kaasu pathala: ₹${owed} kadan-la serthaachu.` : '';
-    const lifted = cause === 'busted' ? 0 : economy.pickpocket(PICKPOCKET_SHARE); // bank money is safe
+    const lifted = cause === 'busted' || held ? 0 : economy.pickpocket(PICKPOCKET_SHARE); // bank money is safe
     showMoney();
     const lost = lifted > 0 ? PLACE_LINES.pickpocket.replace('{n}', String(lifted)) : '';
-    hud.banner(title, sub.replace('{fine}', String(fine)) + onLoan + lost);
+    hud.banner(held === 'prison' || held === 'cell' ? HELD_TITLE : title, held === 'recaptured' ? RECAPTURED_SUB : held ? HELD_SUB : sub.replace('{fine}', String(fine)) + onLoan + lost);
     if (owed > 0) phone.addMessage(LENDER, MSG_FINE_ON_LOAN.replace('{owed}', owed.toLocaleString('en-IN')).replace('{loan}', economy.loan.toLocaleString('en-IN')));
     meal.forceStop();
     closeMenu();
@@ -1109,8 +1131,12 @@ async function main() {
     hud.banner(null);
     leaveVehicle();
     ride.forceOut();
-    if (toHospital) player.placeAt(hospital.releaseSpot, hospital.releaseYaw);
+    if (held === 'recaptured') backToPrison();
+    else if (held === 'prison') player.placeAt(P(PRISON_SPOTS.mat.x, 0.3, PRISON_SPOTS.mat.z), 0);
+    else if (held === 'cell') { /* stays in the cell */ }
+    else if (toHospital) player.placeAt(hospital.releaseSpot, hospital.releaseYaw);
     else player.placeAt(station.releaseSpot, 0);
+    held = null;
     wanted.clear();
     police.reset();
     health = 100;
@@ -1123,8 +1149,13 @@ async function main() {
 
   // Autosave every few seconds and when the tab closes.
   let resetting = false;
+  let inCustody = () => false; // the arrest's station / court scenes: off the map, never saved
+  let heldIn: () => 'prison' | 'cell' | null = () => null; // fainting there wakes you there (#44)
+  let recapture = () => false; // arrested after the jailbreak: back to Puzhal (#45)
+  let backToPrison = () => {};
+  let held: 'prison' | 'cell' | 'recaptured' | null = null;
   const saveNow = () => {
-    if (resetting || downFor > 0) return; // never save the "arrested" moment
+    if (resetting || downFor > 0 || inCustody()) return; // never save the "arrested" moment
     const inVehicle = stolen ?? (ride.phase !== 'onFoot' ? auto : null);
     let p = player.position;
     let yaw = player.mesh.rotation.y;
@@ -1176,7 +1207,135 @@ async function main() {
   // Opening cutscene (new game only): waits on a black screen for the first click (audio needs
   // one), then plays; it ends with you in the driver's seat.
   const director = new Director(camera, { focus: (p, range) => post.focus(p, range) });
-  let introPending = !saved;
+  // Chapter 1's end: the last kadan ride, the crash, the burial (cutscene/lastRide.ts).
+  const settleKadan = () => {
+    if (!storyDone.includes(LAST_RIDE.id)) storyDone.push(LAST_RIDE.id);
+    economy.hold = 0;
+    economy.loan = 0;
+    showMoney();
+    saveNow();
+  };
+  const lastRide = new LastRide({
+    scene, director, player, ride, auto, cam, sound, npcs: characters.npcs,
+    passenger: () => jobs.passengerModel,
+    dropPassenger: () => jobs.abandon(),
+    quiet: (q) => (crowd.quiet = q),
+    hushTraffic: (q) => (traffic.quiet = q),
+    damageAuto: () => (upkeep.condition = Math.min(upkeep.condition, LAST_RIDE_DENTED)),
+    skipTo: (hours) => {
+      const now = istTime(dayNight.timeMs).hours;
+      dayNight.timeMs += (((hours - now) % 24) + 24) % 24 * 3600_000;
+    },
+    crashed: () => {
+      if (!storyDone.includes(LAST_RIDE_CRASHED)) storyDone.push(LAST_RIDE_CRASHED);
+      saveNow();
+    },
+    finished: () => {
+      settleKadan();
+      phone.addMessage(LENDER, MSG_LAST_RIDE_DONE);
+    },
+  });
+  // Saved between the crash and the burial: the body is still in the back of the auto.
+  if (storyDone.includes(LAST_RIDE_CRASHED) && !storyDone.includes(LAST_RIDE.id)) lastRide.resume();
+  let lastRideHinted = storyDone.includes(LAST_RIDE_HINTED);
+  // Dev: ?scene=lastride jumps straight to the last ride's crash (after the first click, for sound).
+  // The day after the burial: the police come for him (cutscene/arrest.ts).
+  const dismount = () => {
+    if (pushing) stopPush();
+    if (stolen) leaveVehicle();
+    if (ride.phase !== 'onFoot') ride.forceOut();
+  };
+  const skipTo = (hours: number) => {
+    const now = istTime(dayNight.timeMs).hours;
+    dayNight.timeMs += (((hours - now) % 24) + 24) % 24 * 3600_000;
+  };
+  const restFully = () => {
+    sleep.rest();
+    health = 100;
+  };
+  // One light for the off-map rooms (station, court, prison) and close scenes: always in the scene at
+  // intensity 0 when unused, because adding / showing a light makes three recompile every shader.
+  const roomLamp = new THREE.PointLight(0xffe6c0, 0, 14, 2);
+  scene.add(roomLamp);
+  const arrest = new Arrest({
+    lamp: roomLamp,
+    scene, world, director, player, cam, sound, hero: characters.hero, npcs: characters.npcs,
+    dismount,
+    skipTo,
+    quiet: (q) => (crowd.quiet = q),
+    hushTraffic: (q) => (traffic.quiet = q),
+    gate: { at: station.releaseSpot.clone(), yaw: 0 },
+    eat: (e) => energy.eat(e),
+    rest: restFully,
+    say: (who, line) => hud.say(who, line),
+    done: (flags) => {
+      for (const f of [ARRESTED, ...flags]) if (!storyDone.includes(f)) storyDone.push(f);
+      phone.addMessage(ARREST_MESSAGES.lakshmi[0], ARREST_MESSAGES.lakshmi[1]);
+      saveNow();
+    },
+  });
+  // After bail: dinner with Lakshmi, the trial, prison (cutscene/caseStory.ts).
+  const caseStory = new CaseStory({
+    lamp: roomLamp,
+    scene, world, director, player, cam, sound, hero: characters.hero, npcs: characters.npcs,
+    dismount,
+    skipTo,
+    quiet: (q) => (crowd.quiet = q),
+    say: (who, line) => hud.say(who, line),
+    eat: (e) => energy.eat(e),
+    rest: restFully,
+    has: (f) => storyDone.includes(f),
+    flag: (f) => {
+      if (!storyDone.includes(f)) storyDone.push(f);
+    },
+    unflag: (f) => {
+      const i = storyDone.indexOf(f);
+      if (i >= 0) storyDone.splice(i, 1);
+    },
+    message: (from, text) => {
+      phone.addMessage(from, text);
+      phone.notify(text);
+    },
+    stationGate: station.releaseSpot.clone(),
+    save: () => saveNow(),
+    hunted: (x, z) => {
+      wanted.report('assaultPolice'); // 2 stars: an escaped convict
+      wanted.seenAt(x, z);
+    },
+    wantedLevel: () => wanted.level,
+  });
+  caseStoryRef = caseStory;
+  if (storyDone.includes(CASE_FLAGS.jailed) && !storyDone.includes(BREAK_FLAGS.escaped)) caseStory.enterPrison(false);
+  inCustody = () => arrest.running || caseStory.busy || caseStory.breakout.busy;
+  heldIn = () => (caseStory.inPrison ? 'prison' : arrest.inCell ? 'cell' : null);
+  recapture = () => caseStory.breakout.recapture();
+  backToPrison = () => caseStory.enterPrison(false);
+  const locked = () => arrest.inCell || caseStory.inPrison; // no phone, no big map
+  const devScene = import.meta.env.DEV ? new URLSearchParams(location.search).get('scene') : null;
+  let devArrest = devScene === 'arrest';
+  let devCase = devScene && ['dinner', 'trial', 'prison', 'train', 'riot', 'sekar'].includes(devScene) ? devScene : null;
+  let devLastRide = devScene === 'lastride';
+  let devClicked = false;
+  if (devLastRide || devArrest || devCase) {
+    addEventListener('pointerdown', () => {
+      devClicked = true;
+      sound.unlock(); // the click is the gesture audio needs, with or without pointer lock
+    }, { once: true });
+  }
+  const playLastRideNow = async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    director.hold('Kadaisi Sawaari  ·  raatri 11:30'); // black while it's set up
+    dayNight.timeMs += ((((23.5 - istTime(dayNight.timeMs).hours) % 24) + 24) % 24) * 3600_000;
+    if (ride.phase !== 'onFoot') ride.forceOut();
+    auto.placeAt(new THREE.Vector3(-500, 0, 597.5), -Math.PI / 2);
+    player.placeAt(new THREE.Vector3(-500, SIDEWALK_HEIGHT, 595.5), 0);
+    await wait(400);
+    ride.enter();
+    for (let i = 0; i < 100 && !ride.driving; i++) await wait(100);
+    await wait(1500);
+    lastRide.debugCrash();
+  };
+  let introPending = !saved && !devLastRide && !devArrest && !devCase;
   if (introPending) director.hold('Click to begin');
   const startIntro = () => {
     if (!introPending) return; // once only
@@ -1191,7 +1350,7 @@ async function main() {
       },
     }));
   };
-  if (import.meta.env.DEV) Object.assign((window as unknown as { game: object }).game, { director, startIntro });
+  if (import.meta.env.DEV) Object.assign((window as unknown as { game: object }).game, { director, startIntro, lastRide, arrest, caseStory });
   console.log(`[world] ${town.count} buildings, ${props.lampCount} lamps, ${props.treeCount} trees, ${crowd.npcs.length} NPCs`);
 
   await renderer.compileAsync(scene, camera); // compile shaders behind the loading screen, not mid-game
@@ -1201,6 +1360,7 @@ async function main() {
   startLoop((dt, frameMs) => {
     const t0 = performance.now();
     // Hit-stop: the world nearly freezes for a few frames when a blow lands.
+    dt *= director.timeScale; // cutscene slow motion (1 otherwise)
     if (hitStop > 0) {
       hitStop -= dt;
       dt *= HIT_STOP_SCALE;
@@ -1210,8 +1370,43 @@ async function main() {
 
     // --- Interactions (F: auto / any vehicle, E: talk, 1: stick, click: swing)
     if (introPending && document.pointerLockElement) startIntro();
+    if (devArrest && (document.pointerLockElement || devClicked)) {
+      devArrest = false;
+      if (!storyDone.includes(LAST_RIDE.id)) storyDone.push(LAST_RIDE.id);
+      dayNight.timeMs += ((((ARREST_HOUR + 0.1 - istTime(dayNight.timeMs).hours) % 24) + 24) % 24) * 3600_000;
+      arrest.start();
+    }
+    if (devCase && (document.pointerLockElement || devClicked)) {
+      // Dev: ?scene=dinner / trial / prison: the story flags up to that point, then the scene.
+      for (const f of [LAST_RIDE.id, 'arrest_news', 'arrest_call', ARRESTED]) if (!storyDone.includes(f)) storyDone.push(f);
+      if (devCase !== 'dinner') storyDone.push(CASE_FLAGS.truth);
+      if (devCase === 'dinner') {
+        skipTo(18.7);
+        player.placeAt(caseStory.cafeFront, 0);
+      } else if (devCase === 'trial') caseStory.trial();
+      else {
+        // train: friends with Selvam, 10 am · riot: all lessons done, at the mat · sekar: escaped, at Koyambedu
+        storyDone.push(CASE_FLAGS.trial, CASE_FLAGS.jailed);
+        if (devCase !== 'prison') storyDone.push(CASE_FLAGS.friend);
+        if (devCase === 'riot' || devCase === 'sekar') storyDone.push(BREAK_FLAGS.lesson(1), BREAK_FLAGS.lesson(2), BREAK_FLAGS.lesson(3));
+        if (devCase === 'sekar') {
+          storyDone.push(BREAK_FLAGS.escaped);
+          skipTo(5);
+          player.placeAt(caseStory.breakout.sekarSpot.clone().add(new THREE.Vector3(0, 0.3, 6)), Math.PI);
+        } else {
+          skipTo(devCase === 'prison' ? 16 : devCase === 'riot' ? 22 : 10);
+          caseStory.enterPrison(devCase === 'prison');
+          if (devCase === 'riot') player.placeAt(P(PRISON_SPOTS.mat.x + 1, 0.3, PRISON_SPOTS.mat.z), 0);
+        }
+      }
+      devCase = null;
+    }
+    if (devLastRide && (document.pointerLockElement || devClicked)) {
+      devLastRide = false;
+      void playLastRideNow();
+    }
     const cinema = introPending || director.active; // a cutscene owns the keys
-    if (!cinema && input.wasPressed('Tab')) bigMap.toggle(player.position);
+    if (!cinema && !locked() && input.wasPressed('Tab')) bigMap.toggle(player.position);
     const free = downFor <= 0 && !bigMap.isOpen && !cinema; // the full map takes the keys while it's open
     const onFootFree = free && player.onFoot && ride.phase === 'onFoot' && !stolen && !meal.busy;
     const nearAuto = onFootFree && auto.group.visible && auto.isNear(player.position, ENTER_RADIUS);
@@ -1468,9 +1663,20 @@ async function main() {
       player.talk(Math.atan2(p.x - player.position.x, p.z - player.position.z), 4.5);
       hud.say(talkTo.name, talkTo.talk());
     }
+    // The last ride: the crash waits for a junction; then carrying and digging (E).
+    if (jobs.storyId === LAST_RIDE.id) lastRide.tryCrash(jobs.rideSeconds);
+    lastRide.update(dt, free ? input : NO_INPUT, onFootFree);
+    arrest.update(dt, free ? input : NO_INPUT);
+    const storyHour = istTime(dayNight.timeMs).hours;
+    const storyReady = !director.active && !lastRide.active && !arrest.running && downFor <= 0 && insideHall < 0 && !meal.busy && wanted.level === 0;
+    caseStory.update(dt, free ? input : NO_INPUT, storyHour, onFootFree, storyReady, dayNight.night);
+    const casePrompt = caseStory.prompt(storyHour, onFootFree);
     const otherName = other ? VEHICLE_NAMES[other.kind] : '';
     hud.setPrompt(
       !free ? null
+        : arrest.inCell ? arrest.prompt
+        : casePrompt ? casePrompt
+        : lastRide.prompt(onFootFree) ? lastRide.prompt(onFootFree)
         : quests.prompt && player.onFoot && !stolen ? quests.prompt
         : sale ? `E - Buy the ${sale.s.name}: ₹${sale.s.price.toLocaleString('en-IN')}`
         : stolen ? (Math.abs(stolenSpeed) < 3 ? DRIVE_KEYS : null)
@@ -1508,7 +1714,7 @@ async function main() {
       const k = free ? input : NO_INPUT;
       traffic.control(stolen, Number(k.isDown('KeyW')) - Number(k.isDown('KeyS')), Number(k.isDown('KeyA')) - Number(k.isDown('KeyD')), k.isDown('Space'));
     }
-    if (!cinema && !bigMap.isOpen && input.wasPressed('KeyP')) phone.toggle(); // (under the full map it would open unseen)
+    if (!cinema && !bigMap.isOpen && !locked() && input.wasPressed('KeyP')) phone.toggle(); // (under the full map it would open unseen)
     if (!cinema && input.wasPressed('KeyR')) weather.cycleOverride();
     // Traffic stops for the player and the player's auto (and honks at them).
     traffic.update(dt, [
@@ -1518,6 +1724,7 @@ async function main() {
       ...(!stolen && ride.phase === 'onFoot' ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
       // A cutscene camera standing in the road: nothing drives through the shot.
       ...(director.active ? [{ x: camera.position.x, z: camera.position.z, honk: false }] : []),
+      ...(lastRide.blockAt ? [{ ...lastRide.blockAt, honk: false }] : []),
     ]);
     accumulator = Math.min(accumulator + dt, PHYSICS_STEP * MAX_STEPS);
     while (accumulator >= PHYSICS_STEP) {
@@ -1588,12 +1795,13 @@ async function main() {
       let crime = false;
       let copHit = false;
       for (const ref of struck.hits) {
+        if (caseStory.breakout.struck(ref, struck.move)) continue;
         if (ref instanceof Npc) {
           const line = ref.struck(struck.move, BEATEN);
           if (line) hud.say(ref.name, line);
           crime = true;
         } else {
-          police.hitOfficer(ref, struck.move, player.position);
+          police.hitOfficer(ref as Officer, struck.move, player.position);
           copHit = true;
         }
       }
@@ -1608,6 +1816,7 @@ async function main() {
     meal.lateUpdate(); // seated hips + hand-to-mouth
     jobs.inStolen = !!stolen && !mine.some((m) => m.veh === stolen);
     jobs.autoSeized = economy.seized;
+    jobs.locked = lastRide.active;
     jobs.update(dt, jobs.autoCarrier ? ride.driving : !!stolen && stolen.group === jobs.carrier.group);
     ride.syncPosition();
     if (stolen) {
@@ -1635,6 +1844,33 @@ async function main() {
     renderer.toneMappingExposure = EXPOSURE_DAY + (EXPOSURE_NIGHT - EXPOSURE_DAY) * dayNight.night; // eyes adjust at night
     // New IST day: settle the moneylender's daily amount.
     const today = istDayNumber(dayNight.timeMs);
+    // The day after the burial: the news at NEWS_HOUR, missed calls, then around noon the police.
+    if (storyDone.includes(LAST_RIDE.id) && !storyDone.includes(ARRESTED)) {
+      const hour = istTime(dayNight.timeMs).hours;
+      if (hour >= NEWS_HOUR && !storyDone.includes(ARREST_NEWS)) {
+        storyDone.push(ARREST_NEWS);
+        phone.addMessage(ARREST_MESSAGES.news[0], ARREST_MESSAGES.news[1]);
+        phone.notify(ARREST_MESSAGES.news[1]);
+      }
+      if (hour >= CALL_HOUR && !storyDone.includes(ARREST_CALL)) {
+        storyDone.push(ARREST_CALL);
+        phone.addMessage(ARREST_MESSAGES.call[0], ARREST_MESSAGES.call[1]);
+        sound.buzz();
+      }
+      const ready = !director.active && !lastRide.active && !arrest.running && downFor <= 0 && insideHall < 0 && !meal.busy && wanted.level === 0;
+      if (ready && hour >= ARREST_HOUR && hour < ARREST_UNTIL && storyDone.includes(ARREST_CALL)) arrest.start();
+    }
+    // The last DAILY_DUE of the kadan isn't paid in cash: the last ride settles it (offered at night).
+    economy.hold = story.chapter < 2 && !storyDone.includes(LAST_RIDE.id) ? DAILY_DUE : 0;
+    if (economy.hold > 0 && economy.loan <= economy.hold && !lastRide.active && !economy.seized) {
+      if (!lastRideHinted) {
+        lastRideHinted = true;
+        storyDone.push(LAST_RIDE_HINTED);
+        phone.addMessage(LENDER, MSG_LAST_RIDE_HINT);
+        saveNow();
+      }
+      if (jobs.phase !== 'off' && !jobs.storyOpen && inHours(istTime(dayNight.timeMs).hours, LAST_RIDE.hours!)) jobs.addStory(LAST_RIDE);
+    }
     const settled = economy.tickDay(today, story.chapter < 2); // the RC book is yours from Chapter 2: no daily due
     // Rent (Chapter 2 on, until you own a home).
     if (story.chapter >= 2 && homesBought() === 0 && !rent.active) {
@@ -1940,7 +2176,12 @@ async function main() {
     hud.setEnergy(energy.value, energy.low);
     if (input.wasPressed('F3')) debug.toggle();
     if (profiler && input.wasPressed('F4')) profiler.toggle();
-    if (economy.seized) hud.setMission(MISSION_SEIZED.replace('{cost}', economy.redeemCost.toLocaleString('en-IN')));
+    const caseMission = caseStory.mission(storyHour);
+    if (arrest.mission) hud.setMission(arrest.mission);
+    else if (caseMission) hud.setMission(caseMission);
+    else if (lastRide.mission) hud.setMission(lastRide.mission);
+    else if (storyDone.includes(ARRESTED) && !jobs.busy) hud.setMission(CASE_MISSION);
+    else if (economy.seized) hud.setMission(MISSION_SEIZED.replace('{cost}', economy.redeemCost.toLocaleString('en-IN')));
     else if (quests.active && !jobs.busy) hud.setMission(quests.mission);
     else if (jobs.phase !== 'off') {
       hud.setMission(jobs.mission);
@@ -1954,27 +2195,28 @@ async function main() {
         phone.notify(`📍 Vandhaachu! ${nav.name}`);
         nav = null;
       }
-      const t = nav ?? (quests.active && !jobs.busy ? quests.target : jobs.target);
+      const t = nav ?? caseStory.target(storyHour) ?? (quests.active && !jobs.busy ? quests.target : jobs.target);
       guide = t ? route({ x: from.x, z: from.z }, t, X_LINES, Z_LINES) : null;
       navLeft = guide ? routeLength(guide) : 0;
       const turn = guide ? nextTurn(guide) : null;
       navInfo = null;
       if (turn && t) {
-        const name = nav ? nav.name : 'kind' in t && t.kind === 'pickup' ? 'Pickup' : 'Drop-off';
+        const caseT = !nav && caseStory.target(storyHour);
+        const name = nav ? nav.name : caseT ? caseStory.targetName(storyHour) : 'kind' in t && t.kind === 'pickup' ? 'Pickup' : 'Drop-off';
         const road = turn.next ? roadName(turn.at, turn.next) : undefined;
         const mins = Math.max(1, Math.round(navLeft / (!stolen && ride.phase === 'onFoot' ? 1.8 : 9) / 60));
         navInfo = {
           arrow: turn.kind === 'left' ? '↰' : turn.kind === 'right' ? '↱' : '📍',
           dist: fmtDist(turn.dist),
           line: turn.kind === 'arrive' ? `${name}${turn.side ? ` on your ${turn.side}` : ''}` : `Turn ${turn.kind}${road ? ` onto ${road}` : ''}`,
-          sub: `${fmtDist(navLeft)} · ~${mins} min${nav ? '' : ` · ${quests.active && !jobs.busy ? quests.mission : jobs.mission}`}`,
+          sub: `${fmtDist(navLeft)} · ~${mins} min${nav ? '' : ` · ${caseT ? caseStory.mission(storyHour) : quests.active && !jobs.busy ? quests.mission : jobs.mission}`}`,
         };
       }
       hud.setNav(navInfo);
     }
     // Inside a dining hall (off the map), the maps show you at the hotel.
     insideHall = player.position.z < HALL_ZONE ? halls.halls.reduce((best, h, i) => (Math.abs(h.entry.x - pp.x) < Math.abs(halls.halls[best].entry.x - pp.x) ? i : best), 0) : -1;
-    const mapAt = insideHall >= 0 ? hotels.doors[insideHall].at : pp;
+    const mapAt = insideHall >= 0 ? hotels.doors[insideHall].at : arrest.running || caseStory.inPrison || caseStory.busy ? station.releaseSpot : pp;
     // Story rides: from Chapter 2, one at a time on the phone while you're online.
     storyRideIn -= dt;
     // Rides need the ride app online (you're in the auto); quests start wherever you are.
@@ -2007,7 +2249,7 @@ async function main() {
       player: { x: mapAt.x, z: mapAt.z, yaw: ride.driving ? auto.heading : stolen ? traffic.headingOf(stolen) : player.mesh.rotation.y },
       view: cam.yaw,
       auto: auto.group.position,
-      marker: quests.active && !jobs.busy ? quests.target : jobs.target,
+      marker: lastRide.target ?? caseStory.target(storyHour) ?? (quests.active && !jobs.busy ? quests.target : jobs.target),
       guide,
       police: police.blips(),
       search: wanted.level > 0 ? { x: wanted.cx, z: wanted.cz, r: wanted.radius } : null,
@@ -2016,7 +2258,7 @@ async function main() {
     bigMap.update(dt, input, {
       player: { x: mapAt.x, z: mapAt.z, yaw: ride.driving ? auto.heading : stolen ? traffic.headingOf(stolen) : player.mesh.rotation.y },
       auto: auto.group.visible ? auto.group.position : null,
-      marker: quests.active && !jobs.busy ? quests.target : jobs.target,
+      marker: lastRide.target ?? caseStory.target(storyHour) ?? (quests.active && !jobs.busy ? quests.target : jobs.target),
       guide,
       police: police.blips(),
       search: wanted.level > 0 ? { x: wanted.cx, z: wanted.cz, r: wanted.radius } : null,
