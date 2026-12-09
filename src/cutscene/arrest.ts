@@ -119,7 +119,7 @@ export interface ArrestContext {
   npcs: Map<NpcModelId, CharacterAsset>;
   /** Out of any vehicle, on foot (auto or stolen / owned one). */
   dismount: () => void;
-  skipTo: (hours: number) => void;
+  skipTo: (hours: number, laterOnly?: boolean) => void;
   quiet: (at: { x: number; z: number; r: number } | null) => void;
   hushTraffic: (at: { x: number; z: number; r: number } | null) => void;
   /** The station gate where you come out (feet, facing yaw). */
@@ -138,7 +138,7 @@ export interface ArrestContext {
 
 const v3 = () => new THREE.Vector3();
 
-type CellStage = 'wait' | 'food' | 'fed' | 'visit' | 'sleep';
+type CellStage = 'wait' | 'food' | 'eating' | 'fed' | 'visit' | 'sleep' | 'asleep'; // eating / asleep: a delayed action is running (no second E)
 
 export class Arrest {
   private readonly c: ArrestContext;
@@ -385,7 +385,7 @@ export class Arrest {
   /** Under black: evening, he's in the cell on his own feet. */
   private enterCell() {
     const { scene, director, player } = this.c;
-    this.c.skipTo(CELL_HOUR);
+    this.c.skipTo(CELL_HOUR, true); // arrested after 19:00: stay on the same evening
     player.model.visible = true;
     player.setAway(false);
     player.placeAt(L(SPOTS.start.x, 0, SPOTS.start.z), Math.PI);
@@ -434,7 +434,7 @@ export class Arrest {
     if (!c) return null;
     return c.stage === 'wait' ? '🔒 Lock-up. Night at the station. (E - talk to the cellmate)'
       : c.stage === 'food' ? '🍛 The constable left food by the bars. Eat (E).'
-      : c.stage === 'fed' ? '🔒 Lock-up. Someone is coming...'
+      : c.stage === 'eating' || c.stage === 'fed' ? '🔒 Lock-up. Someone is coming...'
       : c.stage === 'visit' ? '👥 Chithappa is at the bars. Go to him (E).'
       : '🌙 Sleep on the bench (E). The bail hearing is in the morning.';
   }
@@ -481,6 +481,7 @@ export class Arrest {
       this.c.say(CELLMATE.name, CELLMATE_LINES[c.talks++ % CELLMATE_LINES.length]);
       if (c.stage === 'wait') c.t = Math.max(c.t, FOOD_AFTER - 8); // talking passes the time
     } else if (c.stage === 'food') {
+      c.stage = 'eating';
       player.forceAction('kneel', 1.0, 'kneel_idle');
       this.c.sound.eat();
       window.setTimeout(() => {
@@ -551,6 +552,7 @@ export class Arrest {
   /** On the bench: the night passes; the bail hearing at the magistrate court. */
   private sleepToCourt() {
     const c = this.cell!;
+    c.stage = 'asleep';
     const { director, player, scene } = this.c;
     player.placeAt(L(SPOTS.bench.x + 0.3, 0, SPOTS.bench.z + 0.7), Math.PI);
     player.forceAction('kneel', 1.0, 'kneel_idle');

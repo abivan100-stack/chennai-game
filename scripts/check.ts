@@ -175,6 +175,15 @@ k2.tickDay(1, false);
 k2.charge(300);
 for (let d = 2; d <= 6; d++) k2.tickDay(d, false);
 assert(!k2.seized && k2.missedDays === 0 && k2.loan === 300, 'chapter 2: no daily due, no seizure');
+assert(k2.dueToday === 0, 'chapter 2: wallet shows no daily due');
+// Redeeming a seized auto never pays off the held last part (that's the last ride's job).
+const kr = new Economy();
+kr.loan = 1200;
+kr.tickDay(1);
+for (let d = 2; d <= 4; d++) kr.tickDay(d);
+kr.hold = DAILY_DUE;
+kr.cash = 5000;
+assert(kr.seized && kr.redeem() && kr.loan === DAILY_DUE, 'redeem stops at the held kadan');
 
 // --- Traffic signals ---
 const sc = new SignalCycle();

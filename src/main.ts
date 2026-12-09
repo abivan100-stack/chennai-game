@@ -95,7 +95,7 @@ import { Police } from './combat/police';
 import { Melee, type Target } from './combat/melee';
 import { KEEP_STOLEN_SECONDS, Wanted } from './combat/wanted';
 import { createPoliceStation } from './world/policeStation';
-import { PARCEL_SPOT, PASSENGER_SEAT, RIDER_POSE, SPEC, VEHICLE_NAMES, type Vehicle } from './vehicles/traffic';
+import { PARCEL_SPOT, PASSENGER_SEAT, RIDER_POSE, SPEC, VEHICLE_NAMES, type Obstacle, type Vehicle } from './vehicles/traffic';
 import type { Carrier } from './missions/jobs';
 import { poseRider } from './characters/rider';
 import { BEATEN, HORN_LINES } from './npcs/dialogue';
@@ -189,11 +189,13 @@ const STORY_RIDE_LINES = {
   passed: 'Story ride done: {title}! Phone > Story-la paarunga.',
   failed: "{title} didn't go well. It'll come up again later on the phone.",
 };
+const NAP_MIN_AWAKE = 6; // game hours awake before a daytime nap is allowed
 const HOME_LINES = {
   cantAfford: 'Sir, ₹{price} venum. Konjam saerthu vachittu vaanga!',
   bought: 'Congratulations! {area} veedu ippo ungaludhu. Saavi gate-la irukku.',
   slept: 'Nalla thookam... kaalai aagiduchu!',
   napped: 'Konjam rest edutthaachu. Fresh-aa irukku!',
+  notSleepy: 'Ippo thookam varala. Konjam neram kazhichi paakalaam.',
 };
 /** How close to a hotel's lobby doors / a hall's door to go in / out (m). */
 const DOOR_RADIUS = 1.8;
@@ -382,6 +384,7 @@ async function main() {
     !world.intersectionWithShape({ x: feet.x, y: feet.y + 1.0, z: feet.z }, NO_TURN, EXIT_PROBE, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, vehicle);
   ride.isClear = (feet) => roomAt(feet, auto.body);
   const melee = new Melee(player);
+  melee.onMove = () => energy.spend(ATTACK_COST);
   // A wall (or any static / dynamic solid; people are kinematic) between you and who you swing at.
   const meleeRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
   melee.blocked = (a, b) => {
@@ -445,6 +448,7 @@ async function main() {
   const finedAt = new Set<number>(); // junctions already fined for (until you leave them)
   const soundKind = (k: Vehicle['kind']) =>
     k === 'bus' ? 'bus' : k === 'lorry' || k === 'tempo' || k === 'tanker' ? 'truck' : k === 'bike' ? 'bike' : k === 'scooter' || k === 'delivery' ? 'scooter' : k === 'auto' || k === 'shareauto' ? 'auto' : 'car';
+  traffic.onHonk = (k) => sound.horn(soundKind(k));
   const meal = new Meal(player, scene);
   meal.onBite = () => sound.eat();
   meal.onDone = (finished) => {
@@ -476,6 +480,7 @@ async function main() {
   };
   const closeMenu = () => {
     menuFor = null;
+    parcelMode = false; // the next eatery opens in eat-here mode
     bagOpen = false;
     shelfOpen = null;
     serviceOpen = null;
@@ -674,7 +679,7 @@ async function main() {
     ...(caseStoryRef?.breakout.targets() ?? []), // the training sack, Selvam sparring, the riot guard
     // Only people who are actually there (off-hours ones keep their spot, hidden).
     ...crowd.npcs.filter((npc) => npc.root.visible).map((npc) => ({ p: npc.root.position, ref: npc })),
-    ...police.officersOut().map((o) => ({ p: o.root.position, ref: o })),
+    ...police.officersOut().filter((o) => o.hp > 0).map((o) => ({ p: o.root.position, ref: o })), // not the ones out cold (lock-on would pick them)
   ];
   let hitStop = 0;
   const camDir = new THREE.Vector3();
@@ -810,6 +815,7 @@ async function main() {
       phone.addMessage(LENDER, economy.paidOff ? MSG_PAID_OFF : MSG_PAID.replace('{paid}', paid.toLocaleString('en-IN')).replace('{left}', economy.loan.toLocaleString('en-IN')));
     },
   });
+  if (saved?.messages) phone.restoreMessages(saved.messages); // before any of this session's new messages
   jobs.onSay = (name, line) => hud.say(name, line);
   jobs.onPaid = (fare, tip) => {
     economy.earn(fare + tip);
@@ -927,7 +933,10 @@ async function main() {
       ? [7.7, 11.0].flatMap((u) => [2.6, 7.6, 12.6].map((v) => ({ p: f.at(u, v), h: facing(toRoad) })))
       : [...[3.2, 8.2, 13.2].map((v) => ({ p: f.at(6.4, v), h: facing(toRoad) })), ...[-4.5, 0].map((u) => ({ p: f.at(u, 14.9), h: facing(across) }))];
     // The first slot with room to spare; if they're all taken, the one with the most room.
-    const room = (sl: { p: THREE.Vector3 }) => Math.min(Infinity, ...mine.filter((_, j) => j !== n).map((m) => Math.hypot(m.veh.currPos.x - sl.p.x, m.veh.currPos.z - sl.p.z)));
+    const room = (sl: { p: THREE.Vector3 }) => Math.min(
+      Math.hypot(auto.group.position.x - sl.p.x, auto.group.position.z - sl.p.z), // your auto may be parked in the yard too
+      ...mine.filter((_, j) => j !== n).map((m) => Math.hypot(m.veh.currPos.x - sl.p.x, m.veh.currPos.z - sl.p.z)),
+    );
     const free = slots.find((sl) => room(sl) > 2.5) ?? slots.reduce((a, b) => (room(b) > room(a) ? b : a));
     return { x: free.p.x, z: free.p.z, heading: free.h };
   };
@@ -1027,6 +1036,7 @@ async function main() {
     sound.door();
     stolen = v;
     stolenFor = 0;
+    lastOwnSpeed = 0; // else the speed you left the last one at counts as a crash on the first step
     player.setAway(true);
     if (melee.stickOut) melee.toggleStick();
     // Sit at the wheel in the Driving pose (hips pinned to the driver's seat every frame).
@@ -1064,6 +1074,9 @@ async function main() {
       }
     }
     out.y += 0.2;
+    // Forced out (collapse, arrest, cutscene) at speed: the empty vehicle mustn't roll on with nobody in it.
+    stolen.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    stolen.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     traffic.release(stolen);
     player.attachModel();
     player.animator.play('idle', { fade: 0.2 });
@@ -1154,8 +1167,9 @@ async function main() {
   let recapture = () => false; // arrested after the jailbreak: back to Puzhal (#45)
   let backToPrison = () => {};
   let held: 'prison' | 'cell' | 'recaptured' | 'sekar' | null = null; // 'sekar': he pays them off, you walk out of the station
+  let introOver = true; // false until a new game's opening has played: a save before then would skip it on reload
   const saveNow = () => {
-    if (resetting || downFor > 0 || inCustody()) return; // never save the "arrested" moment
+    if (resetting || downFor > 0 || inCustody() || !introOver) return; // never save the "arrested" moment
     const inVehicle = stolen ?? (ride.phase !== 'onFoot' ? auto : null);
     let p = player.position;
     let yaw = player.mesh.rotation.y;
@@ -1189,6 +1203,7 @@ async function main() {
       fleet: fleet.snapshot(),
       bag: bag.snapshot(),
       rent: rent.snapshot(),
+      messages: phone.snapshotMessages(),
       garage: {
         upgrades,
         paint: paintColour,
@@ -1245,8 +1260,10 @@ async function main() {
     if (stolen) leaveVehicle();
     if (ride.phase !== 'onFoot') ride.forceOut();
   };
-  const skipTo = (hours: number) => {
+  /** Jump the clock forward to the next `hours`; laterOnly: if it's already past that today, leave the clock alone (no lost day). */
+  const skipTo = (hours: number, laterOnly = false) => {
     const now = istTime(dayNight.timeMs).hours;
+    if (laterOnly && now >= hours) return;
     dayNight.timeMs += (((hours - now) % 24) + 24) % 24 * 3600_000;
   };
   const restFully = () => {
@@ -1336,6 +1353,7 @@ async function main() {
     lastRide.debugCrash();
   };
   let introPending = !saved && !devLastRide && !devArrest && !devCase;
+  introOver = !introPending;
   if (introPending) director.hold('Click to begin');
   const startIntro = () => {
     if (!introPending) return; // once only
@@ -1345,6 +1363,7 @@ async function main() {
       scene, director, player, ride, auto, cam, sound, npcs: characters.npcs,
       done: () => {
         crowd.quiet = null;
+        introOver = true;
         phone.notify(`🛺 ${jobs.orders.length} ride orders waiting · P - phone`);
         saveNow();
       },
@@ -1357,6 +1376,8 @@ async function main() {
   loadingScreen.done();
 
   let accumulator = 0;
+  const obstaclePool: Obstacle[] = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, honk: false }));
+  const obstacles: Obstacle[] = [];
   startLoop((dt, frameMs) => {
     const t0 = performance.now();
     // Hit-stop: the world nearly freezes for a few frames when a blow lands.
@@ -1406,6 +1427,11 @@ async function main() {
       void playLastRideNow();
     }
     const cinema = introPending || director.active; // a cutscene owns the keys
+    // A scene or the cell can start with the map / phone up, then blocks Tab / P: close them, or they stay stuck open.
+    if (cinema || locked()) {
+      if (bigMap.isOpen) bigMap.toggle(player.position);
+      if (phone.isOpen) phone.toggle();
+    }
     if (!cinema && !locked() && input.wasPressed('Tab')) bigMap.toggle(player.position);
     const free = downFor <= 0 && !bigMap.isOpen && !cinema; // the full map takes the keys while it's open
     const onFootFree = free && player.onFoot && ride.phase === 'onFoot' && !stolen && !meal.busy;
@@ -1573,12 +1599,16 @@ async function main() {
       // Sleep: through the night to 6 am, or a 3-hour nap in the day. Full health, a little hungry.
       const now = istTime(dayNight.timeMs).hours;
       const skip = now >= 20 || now < 5 ? ((30 - now) % 24) : 3;
-      dayNight.timeMs += skip * 3600 * 1000;
-      health = 100;
-      energy.spend(skip * 2);
-      sleep.rest();
-      hud.say('You', skip > 3 ? HOME_LINES.slept : HOME_LINES.napped);
-      saveNow();
+      if (skip === 3 && sleep.awake < NAP_MIN_AWAKE) {
+        hud.say('You', HOME_LINES.notSleepy); // else naps back to back fast-forward whole days (fleet pay-outs)
+      } else {
+        dayNight.timeMs += skip * 3600 * 1000;
+        health = 100;
+        energy.spend(skip * 2);
+        sleep.rest();
+        hud.say('You', skip > 3 ? HOME_LINES.slept : HOME_LINES.napped);
+        saveNow();
+      }
     }
     const lh = santhome.lighthouse;
     const atLighthouseDoor = onFootFree && Math.hypot(player.position.x - lh.door.x, player.position.z - lh.door.z) < 2.4 && player.position.y < lh.centre.y + 5;
@@ -1593,7 +1623,8 @@ async function main() {
     }
     // Hotels: E at the lobby doors takes you in to the dining hall, E at the hall door brings you back out.
     const near = (p: THREE.Vector3) => Math.hypot(player.position.x - p.x, player.position.z - p.z) < DOOR_RADIUS && Math.abs(player.position.y - p.y) < 3;
-    const hotelDoor = onFootFree ? hotels.doors.findIndex((d) => near(d.at)) : -1;
+    // Not while wanted: the hall is off the map, so chasing units would be re-sent every frame (and the doorman wouldn't let you in).
+    const hotelDoor = onFootFree && wanted.level === 0 ? hotels.doors.findIndex((d) => near(d.at)) : -1;
     const hallExit = onFootFree ? halls.halls.findIndex((h) => near(h.exit)) : -1;
     if (hotelDoor >= 0 && input.wasPressed('KeyE')) {
       const h = halls.halls[hotelDoor];
@@ -1632,12 +1663,10 @@ async function main() {
     const noStick = caseStory.inPrison && !storyDone.includes(BREAK_FLAGS.lesson(1)) && !melee.stickOut;
     if (onFootFree && !meal.busy && !menuFor && !shelfOpen && !serviceOpen && !bagOpen && !noStick && input.wasPressed('Digit1')) melee.toggleStick();
     if (onFootFree && input.wasPressed('Mouse0')) {
-      melee.attack(meleeTargets);
-      energy.spend(ATTACK_COST);
+      melee.attack(meleeTargets); // energy: melee.onMove
     }
     if (onFootFree && input.wasPressed('KeyQ')) {
       melee.attack(meleeTargets, 'kick');
-      energy.spend(ATTACK_COST);
     }
     player.blocking = onFootFree && input.isDown('Mouse2') && !player.acting;
     // Dealer: E next to a vehicle on show buys it (cash first, then the bank).
@@ -1719,15 +1748,29 @@ async function main() {
     if (!cinema && !bigMap.isOpen && !locked() && input.wasPressed('KeyP')) phone.toggle(); // (under the full map it would open unseen)
     if (!cinema && input.wasPressed('KeyR')) weather.cycleOverride();
     // Traffic stops for the player and the player's auto (and honks at them).
-    traffic.update(dt, [
-      // (Not while Kandasamy has it: hidden and without a body, traffic would stop for empty road.)
-      ...(auto.body.isEnabled() ? [{ x: auto.group.position.x, z: auto.group.position.z, honk: ride.phase !== 'onFoot', player: ride.driving, vx: auto.body.linvel().x, vz: auto.body.linvel().z }] : []),
-      // You on foot (eating at a stool counts: 'away' from the controller, but still standing there).
-      ...(!stolen && ride.phase === 'onFoot' ? [{ x: player.position.x, z: player.position.z, honk: true }] : []),
-      // A cutscene camera standing in the road: nothing drives through the shot.
-      ...(director.active ? [{ x: camera.position.x, z: camera.position.z, honk: false }] : []),
-      ...(lastRide.blockAt ? [{ ...lastRide.blockAt, honk: false }] : []),
-    ]);
+    // (Reused objects: this runs every frame.)
+    obstacles.length = 0;
+    const put = (i: number, x: number, z: number, honk: boolean, mine = false, vx = 0, vz = 0) => {
+      const o = obstaclePool[i];
+      o.x = x;
+      o.z = z;
+      o.honk = honk;
+      o.player = mine;
+      o.vx = vx;
+      o.vz = vz;
+      obstacles.push(o);
+    };
+    // (Not while Kandasamy has it: hidden and without a body, traffic would stop for empty road.)
+    if (auto.body.isEnabled()) {
+      const lv = auto.body.linvel();
+      put(0, auto.group.position.x, auto.group.position.z, ride.phase !== 'onFoot', ride.driving, lv.x, lv.z);
+    }
+    // You on foot (eating at a stool counts: 'away' from the controller, but still standing there).
+    if (!stolen && ride.phase === 'onFoot') put(1, player.position.x, player.position.z, true);
+    // A cutscene camera standing in the road: nothing drives through the shot.
+    if (director.active) put(2, camera.position.x, camera.position.z, false);
+    if (lastRide.blockAt) put(3, lastRide.blockAt.x, lastRide.blockAt.z, false);
+    traffic.update(dt, obstacles);
     accumulator = Math.min(accumulator + dt, PHYSICS_STEP * MAX_STEPS);
     while (accumulator >= PHYSICS_STEP) {
       player.step(PHYSICS_STEP);
@@ -1803,7 +1846,9 @@ async function main() {
           if (line) hud.say(ref.name, line);
           crime = true;
         } else {
-          police.hitOfficer(ref as Officer, struck.move, player.position);
+          const o = ref as Officer;
+          if (o.hp <= 0) continue; // already out cold: no new crime
+          police.hitOfficer(o, struck.move, player.position);
           copHit = true;
         }
       }
@@ -1863,6 +1908,7 @@ async function main() {
       if (ready && hour >= ARREST_HOUR && hour < ARREST_UNTIL && storyDone.includes(ARREST_CALL)) arrest.start();
     }
     // The last DAILY_DUE of the kadan isn't paid in cash: the last ride settles it (offered at night).
+    economy.collect = story.chapter < 2;
     economy.hold = story.chapter < 2 && !storyDone.includes(LAST_RIDE.id) ? DAILY_DUE : 0;
     if (economy.hold > 0 && economy.loan <= economy.hold && !lastRide.active && !economy.seized) {
       if (!lastRideHinted) {
@@ -2121,7 +2167,11 @@ async function main() {
       rain: weather.rain,
       night: dayNight.night,
     });
-    if (input.wasPressed('KeyM')) sound.setMuted(!sound.muted);
+    if (input.wasPressed('KeyM')) {
+      sound.setMuted(!sound.muted);
+      police.muted = sound.muted;
+      melee.muted = sound.muted;
+    }
 
     // Horn (H) and headlights (L; they also come on by themselves at dusk and go off at dawn).
     const isNight = dayNight.night > 0.5;

@@ -232,14 +232,23 @@ export class Police {
 
   /** Minimap blips: jeeps on duty and officers on foot. */
   blips() {
-    const out: { x: number; z: number }[] = [];
+    // Reused buffer (called several times a frame by the maps): read it right away, don't keep it.
+    this.blipBuf.length = 0;
     for (const u of this.units) {
       if (u.state === 'parked') continue;
-      if (u.state === 'chase') out.push({ x: u.currPos.x, z: u.currPos.z });
-      else for (const o of u.officers) out.push({ x: o.root.position.x, z: o.root.position.z });
+      if (u.state === 'chase') this.blip(u.currPos.x, u.currPos.z);
+      else for (const o of u.officers) this.blip(o.root.position.x, o.root.position.z);
     }
-    return out;
+    return this.blipBuf;
   }
+  private blip(x: number, z: number) {
+    const b = (this.blipPool[this.blipBuf.length] ??= { x: 0, z: 0 });
+    b.x = x;
+    b.z = z;
+    this.blipBuf.push(b);
+  }
+  private readonly blipPool: { x: number; z: number }[] = [];
+  private readonly blipBuf: { x: number; z: number }[] = [];
 
   /** Officers within `r` of p (for melee hits). */
   officersNear(p: THREE.Vector3, r: number) {
@@ -641,9 +650,22 @@ export class Police {
 
   // ---- sound (WebAudio, no files) ----------------------------------------------------------
 
+  /** Set by the game (M): police sounds go through `out`, so they mute with the rest. */
+  set muted(m: boolean) {
+    this.mute = m;
+    if (this.out) this.out.gain.value = m ? 0 : 1;
+  }
+  private mute = false;
+  private out: GainNode | null = null;
+
   private ctx() {
     try {
-      this.audio ??= new AudioContext();
+      if (!this.audio) {
+        this.audio = new AudioContext();
+        this.out = this.audio.createGain();
+        this.out.gain.value = this.mute ? 0 : 1;
+        this.out.connect(this.audio.destination);
+      }
       return this.audio;
     } catch {
       return null;
@@ -661,7 +683,7 @@ export class Police {
     const gain = ctx.createGain();
     gain.gain.value = 0.25;
     src.buffer = buf;
-    src.connect(gain).connect(ctx.destination);
+    src.connect(gain).connect(this.out!);
     src.start();
   }
 
@@ -674,9 +696,17 @@ export class Police {
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
       gain.gain.value = 0.025;
-      osc.connect(gain).connect(ctx.destination);
-      const now = ctx.currentTime;
-      for (let i = 0; i < 800; i++) osc.frequency.setValueAtTime(i % 2 ? 960 : 700, now + i * 0.45);
+      osc.connect(gain).connect(this.out!);
+      // Two-tone for as long as the chase lasts: a square LFO swings 830 Hz +- 130 (700 / 960), 0.45 s each.
+      osc.frequency.value = 830;
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      lfo.type = 'square';
+      lfo.frequency.value = 1 / 0.9;
+      depth.gain.value = 130;
+      lfo.connect(depth).connect(osc.frequency);
+      lfo.start();
+      osc.onended = () => lfo.stop();
       osc.start();
       this.siren = osc;
     } else if (!on && this.siren) {

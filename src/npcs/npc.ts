@@ -207,6 +207,9 @@ export class Npc {
     this.downT = 0;
     this.target = this.closestWaypointAhead();
     this.body.setTranslation({ x: position.x, y: position.y + this.colliderLift, z: position.z }, true);
+    // Frozen far away, the busy branch that restores the walk never ran: a talk / fall pose would slide along the new loop.
+    this.animator.play(this.moveClip, { fade: 0 });
+    this.animator.setSpeed(this.speed / this.clipSpeed[this.moveClip]);
   }
 
   /** A shopkeeper or someone sitting: stays in one spot. */
@@ -231,7 +234,7 @@ export class Npc {
 
   /** Someone ran/drove into us: flinch, then yell. Returns null if we just did. */
   scold(lines: readonly string[]) {
-    if (this.scoldCooldown > 0) return null;
+    if (this.scoldCooldown > 0 || this.downT > 0) return null; // knocked down: a flinch clip would stand them straight up
     this.scoldCooldown = SCOLD_COOLDOWN;
     this.busy = SCOLD_SECONDS;
     if (this.seated) this.animator.play('sit_talk', { fade: 0.2 }); // tells you off without getting up

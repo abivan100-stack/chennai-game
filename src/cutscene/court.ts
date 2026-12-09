@@ -90,12 +90,14 @@ export function courtScene(c: CourtContext): CutScene {
   wife.sit(scene, K(-2.4, 0.55, 3.2), Math.PI, 'sit_idle');
   wife.slump = 0.3;
 
+  let ended = false; // a skip ends the scene: delayed lines / clips must not land in the next one
+  const later = (fn: () => void, ms: number) => window.setTimeout(() => { if (!ended) fn(); }, ms);
   const head = (a: Actor) => () => a.root.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3());
   const talk = (a: Actor, s: number, seated = false) => {
     a.play(seated ? 'sit_talk' : 'talk', { fade: 0.3 });
-    window.setTimeout(() => a.play(seated ? 'sit_idle' : 'idle', { fade: 0.5 }), s * 1000);
+    later(() => a.play(seated ? 'sit_idle' : 'idle', { fade: 0.5 }), s * 1000);
   };
-  const picks: Choices = { first: 'lie', second: 'perungudi' };
+  const picks: Choices = { first: 'silent', second: 'lawyer' }; // neutral if the hearing is skipped
 
   const shots: Shot[] = [
     { at: 0, dur: 7.2, from: { pos: K(0, 3.4, 7.2), look: K(0, 1.8, -6), fov: 52 }, to: { pos: K(0, 3.0, 6.2), look: K(0, 1.8, -6), fov: 46 }, sway: 0.3 },
@@ -126,14 +128,14 @@ export function courtScene(c: CourtContext): CutScene {
         picks.first = (['lie', 'silent', 'almost'] as const)[i];
         if (i === 0) {
           me.play('talk', { fade: 0.3 });
-          window.setTimeout(() => me.play('idle', { fade: 0.5 }), 3200);
+          later(() => me.play('idle', { fade: 0.5 }), 3200);
           director.say(HERO, 'Naan avara drop pannitten, ayya. Vera onnum theriyaadhu.', "I dropped him off, sir. I don't know anything else.", 3.4);
         } else if (i === 1) {
           director.say(LAKSHMI, 'Your honour, en client advice-padi amaidhiya irukkaaru.', 'Your honour, my client is staying silent on my advice.', 3.4);
           talk(lakshmi, 3);
         } else {
           director.say(HERO, 'Ayya... andha raatri...', 'Sir... that night...', 2.0);
-          window.setTimeout(() => {
+          later(() => {
             director.say(LAKSHMI, 'Your honour! En client romba stress-la irukkaaru, konjam time venum.', 'Your honour! My client is under great stress, he needs a moment.', 3.6);
             talk(lakshmi, 3.4);
           }, 1800);
@@ -150,21 +152,21 @@ export function courtScene(c: CourtContext): CutScene {
         picks.second = (['home', 'perungudi', 'lawyer'] as const)[i];
         if (i === 0) {
           director.say(HERO, 'Veettula thoongitten.', 'At home, asleep.', 2.2);
-          window.setTimeout(() => {
+          later(() => {
             director.say(PP, 'Poi! CCTV-la 11:40-ku un auto Perungudi-la!', 'A lie! The CCTV has your auto in Perungudi at 11:40!', 3.4);
             pp.play('argue', { fade: 0.3 });
           }, 2200);
         } else if (i === 1) {
           director.say(HERO, 'Perungudi pakkam, sawaari mudichittu thirumbinen.', 'Near Perungudi, coming back from the ride.', 3.0);
-          window.setTimeout(() => director.say(PP, 'Appo andha nasungal? Naaiya?', "And the smashed front? A dog?", 2.6), 3000);
+          later(() => director.say(PP, 'Appo andha nasungal? Naaiya?', "And the smashed front? A dog?", 2.6), 3000);
         } else {
           director.say(HERO, 'Ennoda lawyer-a kelunga.', 'Ask my lawyer.', 2.0);
-          window.setTimeout(() => { director.say(LAKSHMI, 'Avar answer panna kattaayam illa, your honour.', 'He is not obliged to answer, your honour.', 3.0); talk(lakshmi, 2.8); }, 2000);
+          later(() => { director.say(LAKSHMI, 'Avar answer panna kattaayam illa, your honour.', 'He is not obliged to answer, your honour.', 3.0); talk(lakshmi, 2.8); }, 2000);
         }
       }),
     },
     { at: 46.0, run: () => { wife.slump = 0; wife.standAt(scene, K(-2.4, 0, 2.7), Math.PI); wife.play('argue', { fade: 0.3 }); } },
-    { at: 50.0, run: () => { sound.hit('punch'); window.setTimeout(() => sound.hit('punch'), 250); judge.play('sit_talk', { fade: 0.2 }); } },
+    { at: 50.0, run: () => { sound.hit('punch'); later(() => sound.hit('punch'), 250); judge.play('sit_talk', { fade: 0.2 }); } },
     { at: 51.6, run: () => { wife.play('idle', { fade: 0.4 }); wife.slump = 0.5; } },
     { at: 52.4, run: () => talk(judge, 5.6, true) },
     { at: 58.4, run: () => { talk(judge, 2.2, true); sound.flute([[0, 1], [2, 1], [3, 2], [2, 1], [0, 3]], 0.6, 0.7); } },
@@ -181,6 +183,7 @@ export function courtScene(c: CourtContext): CutScene {
       for (const a of actors) a.update(dt);
     },
     end: (skipped) => {
+      ended = true;
       for (const a of actors) a.dispose();
       c.done(picks, skipped);
     },
@@ -238,10 +241,12 @@ export function trialScene(c: Omit<CourtContext, 'done'> & { done: (words: LastW
   wife.sit(scene, K(-2.4, 0.55, 3.2), Math.PI, 'sit_idle');
   wife.slump = 0.3;
 
+  let ended = false; // a skip ends the scene: delayed lines / clips must not land in the next one
+  const later = (fn: () => void, ms: number) => window.setTimeout(() => { if (!ended) fn(); }, ms);
   const head = (a: Actor) => () => a.root.getObjectByName('Head')!.getWorldPosition(new THREE.Vector3());
   const talk = (a: Actor, s: number, seated = false) => {
     a.play(seated ? 'sit_talk' : 'talk', { fade: 0.3 });
-    window.setTimeout(() => a.play(seated ? 'sit_idle' : 'idle', { fade: 0.5 }), s * 1000);
+    later(() => a.play(seated ? 'sit_idle' : 'idle', { fade: 0.5 }), s * 1000);
   };
   let words: LastWords = 'silent';
   const close = (a: Actor, from: THREE.Vector3, fov = 32): Shot['from'] => ({ pos: from, look: head(a), fov });
@@ -282,14 +287,14 @@ export function trialScene(c: Omit<CourtContext, 'done'> & { done: (words: LastW
         words = (['sorry', 'lorry', 'silent'] as const)[i];
         if (i === 0) {
           me.play('talk', { fade: 0.3 });
-          window.setTimeout(() => me.play('idle', { fade: 0.5 }), 3400);
+          later(() => me.play('idle', { fade: 0.5 }), 3400);
           director.say(HERO, 'Selvi amma... ennai mannichidunga. Naan bayandhutten.', 'Selvi amma... forgive me. I was afraid.', 3.6);
-          window.setTimeout(() => { wife.play('sit_talk', { fade: 0.3 }); director.say(WIFE, '...En ponnu-ku appa illa ippo.', '...My daughter has no father now.', 3.0); }, 3800);
+          later(() => { wife.play('sit_talk', { fade: 0.3 }); director.say(WIFE, '...En ponnu-ku appa illa ippo.', '...My daughter has no father now.', 3.0); }, 3800);
         } else if (i === 1) {
           me.play('argue', { fade: 0.3 });
-          window.setTimeout(() => me.play('idle', { fade: 0.5 }), 3000);
+          later(() => me.play('idle', { fade: 0.5 }), 3000);
           director.say(HERO, 'Lorry dhaan adichadhu, ayya! Naan illa!', 'It was the lorry, sir! Not me!', 3.0);
-          window.setTimeout(() => director.say(PP, 'Appo yen pudhaicheenga?', 'Then why did you bury him?', 2.8), 3200);
+          later(() => director.say(PP, 'Appo yen pudhaicheenga?', 'Then why did you bury him?', 2.8), 3200);
         } else {
           director.say(LAKSHMI, '...', '(He says nothing. He looks at the floor.)', 3.0);
         }
@@ -298,7 +303,7 @@ export function trialScene(c: Omit<CourtContext, 'done'> & { done: (words: LastW
     { at: 60.6, run: () => { sound.hit('punch'); talk(judge, 6, true); } },
     { at: 64.0, run: () => { wife.play('sit_talk', { fade: 0.3 }); wife.slump = 0.6; } },
     { at: 66.0, run: () => sound.flute([[7, 2], [5, 1], [3, 1], [2, 2], [0, 4]], 0.7, 0.7) },
-    { at: 68.0, run: () => { lakshmi.walkTo(K(4.0, 0, -1.4), -Math.PI / 2); window.setTimeout(() => talk(lakshmi, 4), 1500); } },
+    { at: 68.0, run: () => { lakshmi.walkTo(K(4.0, 0, -1.4), -Math.PI / 2); later(() => talk(lakshmi, 4), 1500); } },
     { at: 73.0, run: () => { chithappa.slump = 0.6; } },
     {
       at: 76.6, run: () => {
@@ -321,6 +326,7 @@ export function trialScene(c: Omit<CourtContext, 'done'> & { done: (words: LastW
       for (const a of actors) a.update(dt);
     },
     end: (skipped) => {
+      ended = true;
       for (const a of actors) a.dispose();
       c.done(words, skipped);
     },

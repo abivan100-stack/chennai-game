@@ -544,7 +544,9 @@ export class QuestRunner {
 
   /** Height of whatever is under (x, z), probing down from y. */
   private groundY(x: number, y: number, z: number) {
-    this.ray.origin = { x, y, z };
+    this.ray.origin.x = x; // in place: this runs every frame per moving person
+    this.ray.origin.y = y;
+    this.ray.origin.z = z;
     const hit = this.world.castRay(this.ray, y + 2, true, RAY_FLAGS);
     return hit ? y - hit.timeOfImpact : 0;
   }
