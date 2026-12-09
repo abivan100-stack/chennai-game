@@ -1,3 +1,4 @@
+import type { Message } from '../ui/phone';
 /**
  * Save game. For now a temporary store in the browser (localStorage): one JSON blob per
  * browser, survives reloads, gone if the player clears site data. Everything goes through
@@ -32,6 +33,8 @@ export interface SaveData {
   bag?: { owned: boolean; items: { name: string; price: number; energy: number; seconds: number; color: string }[] };
   /** Anna Travels (Chapter 3). */
   fleet?: { autos: { driver: string | null; kind?: 'auto' | 'cab' | 'van' }[]; earned: number; seen: number | null; contract?: boolean; peace?: boolean; warehouse?: boolean; busContract?: boolean };
+  /** Phone messages, newest first (older saves: none). */
+  messages?: Message[];
   garage?: { upgrades: string[]; paint: number; vehicles: { stock: string; kind: string; colour?: number; x: number; z: number; heading: number; fuel?: number; condition?: number }[] };
 }
 

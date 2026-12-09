@@ -43,6 +43,8 @@ export class Economy {
    * (set by the game each frame; 0 = all of it can be paid). No daily due on it either.
    */
   hold = 0;
+  /** False once the RC book is yours (Chapter 2 on): no daily due shown or collected (set by the game each frame). */
+  collect = true;
 
   /** Pay towards the loan; limited by cash and what's owed (above `hold`). Returns the amount actually paid. */
   pay(amount: number) {
@@ -92,7 +94,8 @@ export class Economy {
 
   /** The overdue amount (never more than is still owed) that redeeming takes off the loan. */
   private get overdue() {
-    return Math.min(this.missedDays * DAILY_DUE, Math.max(0, this.loan));
+    // Above `hold`: redeeming must never pay off the part only the last ride settles.
+    return Math.min(this.missedDays * DAILY_DUE, Math.max(0, this.loan - this.hold));
   }
 
   /** To get a seized auto back: the overdue days plus his penalty. */
@@ -128,6 +131,7 @@ export class Economy {
 
   /** Still owed for today. */
   get dueToday() {
+    if (!this.collect) return 0;
     const owed = this.loan - this.hold;
     return owed > 0 ? Math.max(0, Math.min(DAILY_DUE, owed) - this.paidToday) : 0;
   }
@@ -142,10 +146,11 @@ export class Economy {
    * collect = false once the RC book is yours (Chapter 2 on): any kadan left (fines you couldn't
    * cover) is a plain debt with no daily due and no seizure.
    */
-  tickDay(day: number, collect = true): 'missed' | 'ok' | null {
+  tickDay(day: number, collect = this.collect): 'missed' | 'ok' | null {
     if (this.day === null) this.day = day;
     if (day === this.day) return null;
     // While he has the auto there's nothing to earn with: the overdue stops growing.
+    this.collect = collect;
     const missed = collect && !this.seized && this.dueToday > 0;
     this.missedDays = !collect ? 0 : this.seized ? this.missedDays : missed ? this.missedDays + 1 : 0;
     if (this.missedDays >= SEIZE_AFTER && this.loan > 0) this.seized = true;

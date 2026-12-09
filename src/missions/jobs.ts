@@ -24,6 +24,9 @@ const LEAVE_SECONDS = 3.5;
 const CHATTER_EVERY = 14; // s between passenger remarks while riding
 const BUMP_DECEL = 3.5; // m/s lost in one physics step (1/60 s) = a bump the passenger feels
 
+const PARCEL_GEO = new THREE.BoxGeometry(0.42, 0.22, 0.32);
+const PARCEL_MAT = new THREE.MeshStandardMaterial({ color: 0xc8a165, roughness: 0.8 });
+
 /**
  * The vehicle the ride app runs in: the auto by default, or a vehicle you own. Passengers sit at
  * `bench` (model space), get in / out `door` metres to the side; two-wheelers carry parcels only.
@@ -584,7 +587,7 @@ export class TaxiJobs {
   private spawnPassenger() {
     if (this.kind === 'delivery') {
       const sp = stopPoint(this.from, 'sidewalk');
-      this.parcel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.32), new THREE.MeshStandardMaterial({ color: 0xc8a165, roughness: 0.8 }));
+      this.parcel = new THREE.Mesh(PARCEL_GEO, PARCEL_MAT); // shared: a new box per delivery was never disposed
       this.parcel.position.set(sp.x, SIDEWALK_HEIGHT + 0.11, sp.z);
       this.parcel.castShadow = true;
       this.scene.add(this.parcel);

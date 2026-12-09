@@ -116,11 +116,16 @@ export function createKit(world: RAPIER.World, signDefs: SignDef[]) {
       const mesh = new THREE.Mesh(geo.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
       mesh.castShadow = castShadow; // interiors pass false: their roof would leave the room in shadow
       mesh.receiveShadow = true;
-      const atlas = signAtlas(signDefs);
-      const signMat = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.6, side: THREE.DoubleSide });
-      scene.add(mesh, new THREE.Mesh(bulbs.build(), bulbMat), new THREE.Mesh(signs.build(), signMat));
+      scene.add(mesh, new THREE.Mesh(bulbs.build(), bulbMat));
+      // A kit with no signs would upload a 0-px-tall atlas (WebGL INVALID_VALUE) for an empty mesh.
+      let signMat: THREE.MeshStandardMaterial | null = null;
+      if (signDefs.length) {
+        const atlas = signAtlas(signDefs);
+        signMat = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.6, side: THREE.DoubleSide });
+        scene.add(new THREE.Mesh(signs.build(), signMat));
+      }
       return (night: number) => {
-        signMat.emissiveIntensity = 0.05 + night * 0.5;
+        if (signMat) signMat.emissiveIntensity = 0.05 + night * 0.5;
         bulbMat.emissiveIntensity = night * 2.2;
       };
     },

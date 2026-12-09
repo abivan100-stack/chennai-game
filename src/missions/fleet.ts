@@ -140,12 +140,13 @@ export class Fleet {
       r.lines.push(`🚌 Tidel staff bus contract: ${rupees(BUS_CONTRACT)}.`);
     }
     const rival = !this.peace && this.autos.length >= RIVAL_FROM && rand() < RIVAL_CHANCE;
+    const target = this.autos.findIndex((a) => a.driver); // the first one on the road (an idle one can't be hit)
     this.autos.forEach((a, i) => {
       if (!a.driver) return;
       const dr = driver(a.driver);
       const t = TRAITS[dr.trait];
       const unit = UNITS[a.kind ?? 'auto'];
-      if (rival && i === 0) {
+      if (rival && i === target) {
         r.income -= RIVAL_COST;
         r.lines.push(`🔪 Ganesh's men slashed the tyres on ${dr.name}'s auto. No takings today, ${rupees(RIVAL_COST)} for new tyres.`);
         return;

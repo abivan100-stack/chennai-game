@@ -389,7 +389,8 @@ export class Crowd {
       this.recycleAmbient(playerPos, view);
     }
     const q = this.quiet;
-    for (const [i, npc] of this.npcs.entries()) {
+    for (let i = 0; i < this.npcs.length; i++) { // index loop: entries() makes a tuple per NPC per frame
+      const npc = this.npcs[i];
       const at = npc.root.position;
       // A cutscene's stage: nobody in it (they wait, unseen, until it's over).
       const out = inHours(hour, this.hours[i]) && !(q && Math.hypot(at.x - q.x, at.z - q.z) < q.r);
@@ -420,10 +421,11 @@ export class Crowd {
     }
     // Draw only the nearest MAX_DRAWN (within DRAW_RADIUS); the rest are too far to notice.
     for (let i = 0; i < this.order.length; i++) this.order[i] = i;
-    this.order.sort((a, b) => this.dist[a] - this.dist[b]);
+    this.order.sort(this.byDist);
     let walkers = 0;
     let posed = 0;
-    this.order.forEach((idx, rank) => {
+    for (let rank = 0; rank < this.order.length; rank++) {
+      const idx = this.order[rank];
       const npc = this.npcs[idx];
       const d = this.dist[idx];
       let show = this.present[idx] && d !== Infinity;
@@ -431,6 +433,8 @@ export class Crowd {
       else if (show) show = walkers++ < MAX_DRAWN;
       npc.root.visible = show;
       npc.setShadow(rank < MAX_SHADOWS);
-    });
+    }
   }
+  /** Made once: a new comparator closure every frame was garbage. */
+  private readonly byDist = (a: number, b: number) => this.dist[a] - this.dist[b];
 }

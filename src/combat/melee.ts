@@ -95,6 +95,9 @@ export class Melee {
     this.player.idleClip = this.stickOut ? 'idle_stick' : 'idle';
   }
 
+  /** Called once per move actually thrown (not for clicks that are refused or only queued). */
+  onMove: (() => void) | null = null;
+
   /** Start an attack, turning towards the nearest target. Mid-move: queue it for after the blow. */
   attack(targets: () => Target[], move: Spec = this.stickOut ? 'swing' : 'punch') {
     if (this.pending) {
@@ -112,6 +115,7 @@ export class Melee {
     if (!this.player.playAction(m.clip, m.len / m.speed, lunge, m.speed)) return;
     if (target) this.player.mesh.rotation.y = target.yaw;
     this.pending = { move, t: 0, hit: new Set() };
+    this.onMove?.();
   }
 
   /** Targets hit this frame (each at most once per move). `targets` is only called when needed. */
@@ -184,7 +188,11 @@ export class Melee {
   }
 
   /** Short noise burst through a low-pass: a dull thud (fist / foot) or a sharper crack (lathi). */
+  /** Set by the game (M): no thwack while muted (it plays on its own AudioContext, outside Sound's master). */
+  muted = false;
+
   private thwack(move: Move) {
+    if (this.muted) return;
     try {
       this.audio ??= new AudioContext();
     } catch {

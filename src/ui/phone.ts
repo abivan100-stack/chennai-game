@@ -90,7 +90,7 @@ const SEARCH: [string, string, PoiCat[]][] = [
   ['transit', '🚉 Transit', ['transport', 'stop', 'police']],
 ];
 
-interface Message {
+export interface Message {
   from: string;
   text: string;
   time: string;
@@ -99,6 +99,7 @@ interface Message {
 
 const REFRESH_MS = 500;
 const TOAST_MS = 4000;
+const SAVED_MESSAGES = 40;
 
 /** Tiny element helper: h('div', { class: 'x' }, 'text', child). Text is always set as text, never HTML. */
 function h(tag: string, attrs: Record<string, string> = {}, ...children: (Node | string)[]) {
@@ -158,10 +159,21 @@ export class Phone {
   toggle() {
     this.isOpen = !this.isOpen;
     this.el.classList.toggle('open', this.isOpen);
+    this.newGameArmed = false;
     if (this.isOpen) {
       document.exitPointerLock(); // free the mouse for tapping; click the game to look around again
       this.render();
     }
+  }
+
+  /** Saved with the game (newest first, capped): story messages must survive a reload. */
+  snapshotMessages() {
+    return this.messages.slice(0, SAVED_MESSAGES).map((m) => ({ ...m }));
+  }
+
+  restoreMessages(list: Message[]) {
+    this.messages.length = 0;
+    this.messages.push(...list);
   }
 
   /** New message: badge + a toast at the top of the screen. */
@@ -199,6 +211,7 @@ export class Phone {
 
   private show(app: App) {
     this.app = app;
+    this.newGameArmed = false;
     if (app === 'messages') this.messages.forEach((m) => (m.read = true));
     this.render();
   }
@@ -544,13 +557,14 @@ export class Phone {
   }
 
   /** Two taps: the first arms it, the second wipes the save. */
+  private newGameArmed = false; // on the Phone, not the button: the app re-renders every REFRESH_MS
   private newGameButton() {
-    const b = h('button', { class: 'phone-btn' }, 'New game (delete save)');
+    const b = h('button', { class: 'phone-btn' }, this.newGameArmed ? 'Tap again to delete the save' : 'New game (delete save)');
     b.onclick = () => {
-      if (b.dataset.armed) this.deps.newGame();
+      if (this.newGameArmed) this.deps.newGame();
       else {
-        b.dataset.armed = '1';
-        b.textContent = 'Tap again to delete the save';
+        this.newGameArmed = true;
+        this.render();
       }
     };
     return h('div', { class: 'phone-row' }, b);

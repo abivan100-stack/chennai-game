@@ -11,7 +11,6 @@ export type SleepEvent = 'tired' | 'collapse' | null;
 
 export class Sleep {
   awake = 0; // game hours since the last sleep
-  private warned = false;
 
   get tired() {
     return this.awake >= TIRED_AFTER;
@@ -19,18 +18,14 @@ export class Sleep {
 
   /** Add `hours` awake; returns 'tired' once when you get drowsy, 'collapse' when you drop. */
   add(hours: number): SleepEvent {
+    const was = this.tired;
     this.awake += hours;
     if (this.awake >= COLLAPSE_AFTER) return 'collapse';
-    if (this.tired && !this.warned) {
-      this.warned = true;
-      return 'tired';
-    }
-    return null;
+    return this.tired && !was ? 'tired' : null; // on crossing only: a reload already past it doesn't warn again
   }
 
   /** Slept (bed or hospital). */
   rest() {
     this.awake = 0;
-    this.warned = false;
   }
 }

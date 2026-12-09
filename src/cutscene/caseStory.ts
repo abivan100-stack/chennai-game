@@ -39,6 +39,7 @@ const MESS_EVERY = 90; // s between helpings
 const LAKSHMI = 'Lakshmi';
 const HERO = 'Dharmendran';
 const SELVAM = 'Selvam';
+const BULLY_NEAR_SELVAM = 7; // m: Kaala's scene also starts this close to Selvam
 const KAALA = 'Kaala';
 const WARDEN = 'Jailer Muthuvel';
 
@@ -110,7 +111,7 @@ export interface CaseContext {
   hero: CharacterAsset;
   npcs: Map<NpcModelId, CharacterAsset>;
   dismount: () => void;
-  skipTo: (hours: number) => void;
+  skipTo: (hours: number, laterOnly?: boolean) => void;
   quiet: (at: { x: number; z: number; r: number } | null) => void;
   say: (who: string, line: string) => void;
   eat: (energy: number) => void;
@@ -221,7 +222,9 @@ export class CaseStory {
       this.c.lamp.intensity = 900 * night; // the yard's floodlights
       if (!this.busy && !this.c.has(FLAGS.friend) && ready) {
         const b = P(PRISON_SPOTS.bullyMark.x, 0, PRISON_SPOTS.bullyMark.z);
-        if (this.c.player.position.distanceTo(b) < 4.5) this.bully();
+        // Also near Selvam: walking round the mark (or waking on the mat) must not skip the scene that befriends him.
+        const me = this.c.player.position;
+        if (me.distanceTo(b) < 4.5 || me.distanceTo(this.prison.selvam.root.position) < BULLY_NEAR_SELVAM) this.bully();
       }
     }
     if (!this.prison && this.c.has('arrested') && !this.c.has(FLAGS.truth)) this.cafeLakshmi(hour);
@@ -364,7 +367,7 @@ export class CaseStory {
     this.c.dismount();
     player.setAway(true);
     player.model.visible = false;
-    this.c.skipTo(10.5);
+    this.c.skipTo(10.5, true); // reported (or fetched) after 10:30: not a whole day on
     this.light(K(0, 4.8, -1), 160, 26);
     director.play(trialScene({
       scene: this.c.scene, director, sound: this.c.sound, hero: this.c.hero, npcs: this.c.npcs,
@@ -474,7 +477,9 @@ export class CaseStory {
     this.busy = true;
     const kaala = new Actor(scene, this.c.npcs.get('sfStriped')!, { name: KAALA, seed: 'kaala-inmate', height: 1.8 });
     const selvam = pr.selvam;
-    const me = player.position.clone().setY(0);
+    // Staged at the mark (it can also start near Selvam): Kaala walks in from the open yard, never out of a wall.
+    const me = P(PRISON_SPOTS.bullyMark.x, 0, PRISON_SPOTS.bullyMark.z);
+    player.placeAt(me, Math.PI); // facing the yard (-z); the scene opens on a cut
     const toYard = new THREE.Vector3(0, 0, -1);
     const K0 = me.clone().addScaledVector(toYard, 6).add(new THREE.Vector3(2, 0, 0));
     const KM = me.clone().addScaledVector(toYard, 1.0);

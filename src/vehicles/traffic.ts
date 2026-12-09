@@ -324,7 +324,6 @@ export class Traffic {
   private readonly dir = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
   private readonly aheadDir = new THREE.Vector3();
-  private audio: AudioContext | null = null;
 
   /** Signal ahead of a front bumper at (x, z) heading (dx, dz), if any (world/trafficLights). */
   signals: ((x: number, z: number, dx: number, dz: number, look: number) => { light: 'green' | 'amber' | 'red'; distToStop: number } | null) | null = null;
@@ -332,6 +331,7 @@ export class Traffic {
   slowAt: (x: number, z: number) => number = () => 1;
   /** A driver was pulled out of their vehicle and says something. */
   onSay: (name: string, line: string) => void = () => {};
+  onHonk: (kind: Kind) => void = () => {};
   /**
    * A vehicle and the one you're driving hit each other. closing = m/s; theirs = they ran into
    * you after you cut in (they reacted late) rather than you into them.
@@ -428,21 +428,51 @@ export class Traffic {
       }
       this.ambient.splice(this.ambient.indexOf(v), 1);
       if (v.mode !== 'ai') continue; // stolen / driven: it stays where it is
-      this.world.removeRigidBody(v.body);
+      // Laid up, not destroyed: its meshes may share geometry / paint with other vehicles, so it is
+      // kept (body disabled, off the scene) and comes back when a unit of this kind is hired again.
+      v.body.setEnabled(false);
       this.scene.remove(v.group);
       this.vehicles.splice(this.vehicles.indexOf(v), 1);
       for (const o of this.vehicles) if (o.blocker === v) o.blocker = null;
+      this.spareFleet.push(v);
     }
     this.fleetAutos.length = 0;
     this.fleetAutos.push(...keep);
     for (const kind of want) {
-      const b = this.streetBlocks[Math.floor(Math.random() * this.streetBlocks.length)];
-      const v = this.spawn(this.world, kind, blockRoute(b.i, b.j), Math.random(), FLEET_COLOUR);
+      const si = this.spareFleet.findIndex((sv) => sv.kind === kind);
+      let v: Vehicle;
+      if (si >= 0) {
+        v = this.spareFleet.splice(si, 1)[0];
+        v.body.setEnabled(true);
+        v.off = false;
+        v.group.visible = true;
+        v.stalled = v.tangled = v.stuck = v.knocked = 0;
+        this.scene.add(v.group);
+        this.vehicles.push(v);
+      } else {
+        const b = this.streetBlocks[Math.floor(Math.random() * this.streetBlocks.length)];
+        v = this.spawn(this.world, kind, blockRoute(b.i, b.j), Math.random(), FLEET_COLOUR);
+      }
       v.dense = 0; // your drivers work every shift
       this.ambient.push(v);
       this.fleetAutos.push(v);
     }
   }
+  private laneX = 0;
+  private laneZ = 0;
+  private laneReach = 0;
+  private laneHalfW = 0;
+  /** How far ahead (x, z) is in the current vehicle's lane, or -1 if it isn't (lane set in update). */
+  private inLane(x: number, z: number) {
+    const rx = x - this.laneX;
+    const rz = z - this.laneZ;
+    const along = rx * this.dir.x + rz * this.dir.z;
+    const side = Math.abs(rx * this.dir.z - rz * this.dir.x);
+    return along > 0 && along < this.laneReach && side < this.laneHalfW ? along : -1;
+  }
+  private readonly byDist = (a: number, b: number) => this.dists[a] - this.dists[b];
+  /** Fleet units whose driver was let go, kept for the next hire of the same kind. */
+  private readonly spareFleet: Vehicle[] = [];
   private ambientCheck = 0;
   /** Ids only count up: vehicles.length repeats one after setFleet removes a unit (tie-breaks need them unique). */
   private nextId = 0;
@@ -633,19 +663,19 @@ export class Traffic {
       let honkable = false;
       let blocked = false;
       let nearest = Infinity; // closest thing of yours in the lane (m)
-      const inLane = (x: number, z: number) => {
-        const rx = x - p.x;
-        const rz = z - p.z;
-        const along = rx * this.dir.x + rz * this.dir.z;
-        const side = Math.abs(rx * this.dir.z - rz * this.dir.x);
-        return along > 0 && along < reach && side < sp.width / 2 + 0.6 ? along : -1;
-      };
+      // inLane() reads these (a method, not a closure per vehicle per frame).
+      this.laneX = p.x;
+      this.laneZ = p.z;
+      this.laneReach = reach;
+      this.laneHalfW = sp.width / 2 + 0.6;
       veh.late = Math.max(0, veh.late - dt);
       let mine = false; // the player (or their vehicle) is in the lane ahead
+      let waitsForObstacle = false; // anything from the list (you on foot, your parked auto, a shot): a real reason to wait
       let cutIn = 0; // how fast it's coming sideways into this lane (m/s)
       for (const o of obstacles) {
-        const along = inLane(o.x, o.z);
+        const along = this.inLane(o.x, o.z);
         if (along < 0) continue;
+        waitsForObstacle = true;
         if (o.player) {
           mine = true;
           nearest = Math.min(nearest, along);
@@ -664,7 +694,7 @@ export class Traffic {
         for (const other of this.vehicles) {
           if (other === veh || other.off) continue;
           if (veh.pushOn > 0 && other.mode !== 'player') continue; // nosing through a queue, but never through you
-          const along = inLane(other.currPos.x, other.currPos.z);
+          const along = this.inLane(other.currPos.x, other.currPos.z);
           if (along < 0) continue;
           if (other.mode === 'player') {
             mine = true;
@@ -684,7 +714,7 @@ export class Traffic {
       if (mine && !veh.sawPlayer && !turning && cutIn > CUT_IN_SPEED && veh.v > LATE_MIN_SPEED && nearest < reach * 0.55 && Math.random() < LATE_CHANCE) {
         veh.late = LATE_SECONDS;
         if (blocker?.mode === 'player') blocker = veh.blocker = null;
-        blocked = obstacles.some((o) => !o.player && inLane(o.x, o.z) >= 0);
+        blocked = obstacles.some((o) => !o.player && this.inLane(o.x, o.z) >= 0);
       }
       veh.sawPlayer = mine;
       if (blocked || blocker) target = 0;
@@ -722,7 +752,7 @@ export class Traffic {
       veh.path.at(veh.s, this.pos, this.dir);
       const offLane = Math.hypot(p.x - this.pos.x, p.z - this.pos.z) > 2 || veh.hx * Math.sin(this.headingOf(veh)) + veh.hz * Math.cos(this.headingOf(veh)) < 0.5;
       veh.tangled = offLane && veh.knocked <= 0 ? veh.tangled + dt : 0;
-      veh.stalled = veh.v < 0.3 && !veh.held && !mine ? veh.stalled + dt : 0;
+      veh.stalled = veh.v < 0.3 && !veh.held && !mine && !waitsForObstacle ? veh.stalled + dt : 0; // else it would vanish past you in full view
       if (veh.tangled > UNTANGLE_AFTER || veh.stalled > STALL_AFTER) this.relocate(veh, obstacles);
 
       // Chennai rules: if you're in the way, they let you know.
@@ -779,48 +809,62 @@ export class Traffic {
     }
   }
 
+  private readonly limp = new Set<RAPIER.Collider>(); // reused every physics step
+
+
+  // What onContact needs from afterStep (one stable callback, not a closure per vehicle per step).
+  private cVeh!: Vehicle;
+  private cPushers: RAPIER.Collider[] = [];
+  private cYours: RAPIER.Collider | null = null;
+  private cYoursVel: { x: number; z: number } | null = null;
+  /** cVeh touches `other`: shoved by you, or knocked on by a limp neighbour. */
+  private readonly onContact = (other: RAPIER.Collider) => {
+    const veh = this.cVeh;
+    const byPlayer = this.cPushers.includes(other);
+    if (!byPlayer && !this.limp.has(other)) return;
+    // A limp neighbour only passes it on with a real knock; two resting against each other
+    // would otherwise keep each other limp forever.
+    if (!byPlayer) {
+      const ov = other.parent()!.linvel();
+      if (Math.hypot(veh.pvx - ov.x, veh.pvz - ov.z) < LIMP_PASS_SPEED) return;
+    }
+    if (byPlayer && veh.knocked <= 0) {
+      this.honk(veh.kind);
+      // Vehicle against vehicle: how hard, and whose fault.
+      if (other === this.cYours && veh.mode !== 'player') {
+        const b = this.cYoursVel ?? other.parent()!.linvel();
+        const closing = Math.hypot(veh.pvx - b.x, veh.pvz - b.z);
+        const yoursMoving = Math.hypot(b.x, b.z) > 1.5;
+        if (closing > CRASH_SPEED && (veh.late > 0 || yoursMoving)) { // stopped and nobody cut in: not a crash of yours
+          const theirs = veh.late > 0;
+          // A hard knock shoves the lighter one more (on top of the contact itself).
+          const t = veh.body.translation();
+          const o = other.parent()!.translation();
+          const d = Math.hypot(t.x - o.x, t.z - o.z) || 1;
+          const push = theirs ? 0 : SPEC[veh.kind].mass * Math.min(closing, 12) * 0.25;
+          veh.body.applyImpulse({ x: ((t.x - o.x) / d) * push, y: 0, z: ((t.z - o.z) / d) * push }, true);
+          this.onCrash(veh, closing, theirs);
+        }
+      }
+      veh.late = 0;
+    }
+    veh.knocked = KNOCK_SECONDS;
+  };
+
   /**
    * After each world.step(): anything touching a pusher (the player, the player's auto) or an
    * already-shoved vehicle goes limp too. Records poses for interpolation.
    */
-  private readonly limp = new Set<RAPIER.Collider>(); // reused every physics step
-
   afterStep(world: RAPIER.World, pushers: RAPIER.Collider[], yours: RAPIER.Collider | null = null, yoursVel: { x: number; z: number } | null = null) {
     const limp = this.limp;
     limp.clear();
     for (const v of this.vehicles) if (v.knocked > 0) limp.add(v.collider);
+    this.cPushers = pushers;
+    this.cYours = yours;
+    this.cYoursVel = yoursVel;
     for (const veh of this.vehicles) {
-      world.contactPairsWith(veh.collider, (other) => {
-        const byPlayer = pushers.includes(other);
-        if (!byPlayer && !limp.has(other)) return;
-        // A limp neighbour only passes it on with a real knock; two resting against each other
-        // would otherwise keep each other limp forever.
-        if (!byPlayer) {
-          const ov = other.parent()!.linvel();
-          if (Math.hypot(veh.pvx - ov.x, veh.pvz - ov.z) < LIMP_PASS_SPEED) return;
-        }
-        if (byPlayer && veh.knocked <= 0) {
-          this.honk(veh.kind);
-          // Vehicle against vehicle: how hard, and whose fault.
-          if (other === yours && veh.mode !== 'player') {
-            const b = yoursVel ?? other.parent()!.linvel();
-            const closing = Math.hypot(veh.pvx - b.x, veh.pvz - b.z);
-            const yoursMoving = Math.hypot(b.x, b.z) > 1.5;
-            if (closing > CRASH_SPEED && (veh.late > 0 || yoursMoving)) { // stopped and nobody cut in: not a crash of yours
-              const theirs = veh.late > 0;
-              // A hard knock shoves the lighter one more (on top of the contact itself).
-              const t = veh.body.translation();
-              const o = other.parent()!.translation();
-              const d = Math.hypot(t.x - o.x, t.z - o.z) || 1;
-              const push = theirs ? 0 : SPEC[veh.kind].mass * Math.min(closing, 12) * 0.25;
-              veh.body.applyImpulse({ x: ((t.x - o.x) / d) * push, y: 0, z: ((t.z - o.z) / d) * push }, true);
-              this.onCrash(veh, closing, theirs);
-            }
-          }
-          veh.late = 0;
-        }
-        veh.knocked = KNOCK_SECONDS;
-      });
+      this.cVeh = veh;
+      world.contactPairsWith(veh.collider, this.onContact);
       const t = veh.body.translation();
       const r = veh.body.rotation();
       veh.prevPos.copy(veh.currPos);
@@ -852,22 +896,23 @@ export class Traffic {
         f.root.removeFromParent();
         // A clone: geometry and materials are shared, but its skeleton's bone texture (GPU) and
         // the mixer's cache are its own.
-        f.anim.dispose();
-        f.root.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && (o as THREE.SkinnedMesh).skeleton.dispose());
+        disposeDriver(f.root);
         this.fleeing.splice(i, 1);
       }
     }
     // Only the nearest MAX_DRAWN vehicles are drawn: each is a dozen parts (draw calls).
     if (eye) {
-      this.vehicles.forEach((veh, i) => {
+      for (let i = 0; i < this.vehicles.length; i++) {
+        const veh = this.vehicles[i];
         this.dists[i] = veh.mode === 'player' ? -1 : veh.off ? Infinity : veh.currPos.distanceTo(eye);
         this.order[i] = i;
-      });
+      }
       this.order.length = this.vehicles.length;
-      this.order.sort((a, b) => this.dists[a] - this.dists[b]);
-      this.order.forEach((idx, rank) => (this.rank[idx] = rank));
+      this.order.sort(this.byDist);
+      for (let rank = 0; rank < this.order.length; rank++) this.rank[this.order[rank]] = rank;
     }
-    for (const [i, veh] of this.vehicles.entries()) {
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const veh = this.vehicles[i];
       veh.group.position.lerpVectors(veh.prevPos, veh.currPos, alpha);
       veh.group.quaternion.slerpQuaternions(veh.prevRot, veh.currRot, alpha);
       if (eye) {
@@ -1023,26 +1068,9 @@ export class Traffic {
     this.onSay('Driver', DRIVER_LINES[Math.floor(Math.random() * DRIVER_LINES.length)]);
   }
 
-  /** Two short beeps via WebAudio (no sound files). */
+  /** Honks go through the game's Sound (its master gain, so M mutes them). */
   private honk(kind: Kind) {
-    try {
-      this.audio ??= new AudioContext();
-      const ctx = this.audio;
-      const freq = kind === 'bus' || kind === 'lorry' ? 220 : kind === 'scooter' || kind === 'bike' ? 650 : kind === 'auto' ? 520 : 400;
-      for (const start of [0, 0.22]) {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.06, ctx.currentTime + start);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + 0.18);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(ctx.currentTime + start);
-        osc.stop(ctx.currentTime + start + 0.2);
-      }
-    } catch {
-      // Audio blocked until the first click; no honk then.
-    }
+    this.onHonk(kind);
   }
 }
 
@@ -1068,4 +1096,13 @@ function seatDriver(asset: CharacterAsset, parent: THREE.Group, pose: RiderPose)
   });
   root.userData.anim = anim;
   return root;
+}
+
+/**
+ * A driver clone's own GPU / CPU leftovers: its mixer and its skeleton's bone texture (geometry and
+ * materials are shared with the source model, so they stay).
+ */
+function disposeDriver(root: THREE.Object3D) {
+  (root.userData.anim as Animator | undefined)?.dispose();
+  root.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && (o as THREE.SkinnedMesh).skeleton.dispose());
 }

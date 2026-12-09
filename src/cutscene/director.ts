@@ -214,7 +214,13 @@ export class Director {
       if (this.skipHeld >= SKIP_HOLD) return this.finish(true);
     }
 
-    const shot = [...s.shots].reverse().find((sh) => this.t >= sh.at) ?? s.shots[0];
+    let shot = s.shots[0]; // the last shot that has started (no copy of the list every frame)
+    for (let i = s.shots.length - 1; i >= 0; i--) {
+      if (this.t >= s.shots[i].at) {
+        shot = s.shots[i];
+        break;
+      }
+    }
     const k = ease(shot.ease ?? 'inOut', (this.t - shot.at) / shot.dur);
     this.pos.lerpVectors(get(shot.from.pos, this.a), get(shot.to.pos, this.b), k);
     this.look.lerpVectors(get(shot.from.look, this.a), get(shot.to.look, this.b), k);
