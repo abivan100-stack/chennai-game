@@ -20,11 +20,6 @@ const HERO_SKIN_ROUGHNESS = 0.55;
 const HERO_FACE_ROUGHNESS = 0.72; // the stubble face: a 0.55 sheen put a bright streak down the moustache
 const NPC_MAX_TRIS = 8000;
 const LAKSHMI_TRIS = 20000; // a main character seen in close-ups: near the hero's budget
-// Per-part triangle budgets (material names from prep_tara.py) and atlas slots (px in a 2048 atlas).
-const LAKSHMI_PARTS = [[/^head$/, 6000], [/^hair$/, 5000], [/^top$/, 3000], [/^pants$/, 2000], [/^arms$/, 1300], [/^legs$/, 1300],
-  [/^torso$/, 500], [/^eyes$/, 600], [/^sclera$/, 400], [/^scalp$/, 400], [/^brows$/, 4000], [/^lashes$/, 500]];
-const LAKSHMI_ATLAS = [[/^head$/, 1024], [/^hair$/, 512], [/^top$/, 512], [/^pants$/, 256], [/^arms$/, 256], [/^legs$/, 256],
-  [/^torso$/, 128], [/^eyes$/, 128], [/^sclera$/, 16], [/^scalp$/, 128], [/^brows$/, 128], [/^lashes$/, 64]];
 const TEXTURE_SIZE = 2048; // hero: the one character always close to the camera
 /** ONLY=regex: build just the outputs whose name matches (e.g. ONLY=^npc-mx to redo the Mixamo NPCs). */
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
@@ -332,28 +327,21 @@ async function finish(doc, name, srcBytes, before, limit) {
   await finish(doc, 'hero', statSync(src).size, before, HERO_MAX_TRIS);
   }
 
-  // Advocate Lakshmi (story character): "tara" (Sketchfab, freenomad; a Daz Genesis 8 Female, see CREDITS.md),
-  // prepared by scripts/blender/prep_tara.py (bones renamed to Mixamo, clothes / hair skinned from the body,
-  // hidden skin removed, materials merged per part), fitted onto the hero skeleton, each part cut to its own
-  // budget, everything packed into one 2048 atlas: one draw call. Plays the hero's clips.
+  // Advocate Lakshmi (story character): Renderpeople "Carla Rigged 001" (Sketchfab, CC-BY; a scanned
+  // business woman, one material), fitted onto the hero skeleton: plays the hero's clips, one draw call.
   if (want('npc-lakshmi')) {
-    const base = `${SRC}/sketchfab/tara`;
-    const src = `${base}/source/tara-new.fbx`;
-    const prep = `${base}/prep`;
-    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/prep_tara.py', '--', src, `${base}/textures`, prep], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const base = `${SRC}/sketchfab/carla`;
+    const src = `${base}/source/rp_carla_rigged_001_yup_a.fbx`;
     const tmp = `${TMP}/npc-lakshmi.glb`;
-    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, `${prep}/lakshmi.fbx`, `${process.cwd()}/${prep}/textures`, tmp, '--any-tex'], {
+    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${base}/textures`, tmp, '--any-tex'], {
       stdio: ['ignore', 'ignore', 'inherit'],
     });
     const doc = await io.read(tmp);
     const before = stats(doc);
     doc.createExtension(KHRMaterialsSpecular).dispose();
-    await doc.transform(weld());
-    simplifyParts(doc, LAKSHMI_PARTS, 0.02);
-    await atlasMaterials(doc, 2048, LAKSHMI_ATLAS);
-    for (const m of doc.getRoot().listMaterials()) m.setMetallicFactor(0).setRoughnessFactor(0.7);
+    for (const m of doc.getRoot().listMaterials()) m.setMetallicFactor(0).setRoughnessFactor(0.75);
     mergeSkinnedMeshes(doc);
-    await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [2048, 2048] }));
+    await doc.transform(weld(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [2048, 2048] }));
     await finish(doc, 'npc-lakshmi', statSync(src).size, before, LAKSHMI_TRIS * 1.15);
   }
 

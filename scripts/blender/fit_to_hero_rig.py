@@ -72,6 +72,17 @@ for s, side in (("L", "Left"), ("R", "Right")):
         for k, suffix in enumerate(["", "1", "2"]):
             MAP[f"{s} Finger{i}{suffix}"] = f"{side}Hand{f}{k + 1}"
 MAP = {f"Bip01 {k}": v for k, v in MAP.items() if v in ref.data.bones}
+# Renderpeople rigs (hip, spine_01, upperarm_l, index_01_l...)
+RP = {"hip": "Hips", "spine_01": "Spine", "spine_02": "Spine1", "spine_03": "Spine2", "neck": "Neck", "head": "Head"}
+for s, side in (("l", "Left"), ("r", "Right")):
+    RP.update({
+        f"shoulder_{s}": f"{side}Shoulder", f"upperarm_{s}": f"{side}Arm", f"lowerarm_{s}": f"{side}ForeArm", f"hand_{s}": f"{side}Hand",
+        f"upperleg_{s}": f"{side}UpLeg", f"lowerleg_{s}": f"{side}Leg", f"foot_{s}": f"{side}Foot", f"ball_{s}": f"{side}ToeBase",
+    })
+    for f in ["thumb", "index", "middle", "ring", "pinky"]:
+        for k in range(3):
+            RP[f"{f}_0{k + 1}_{s}"] = f"{side}Hand{f.capitalize()}{k + 1}"
+MAP.update({k: v for k, v in RP.items() if v in ref.data.bones})
 for b in rb.data.bones:  # a Mixamo-named rig: same names map straight across
     n = re.sub(r"^mixamorigd*:", "", b.name)
     if n in ref.data.bones and b.name not in MAP:
