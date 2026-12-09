@@ -82,7 +82,10 @@ for s, side in (("l", "Left"), ("r", "Right")):
     for f in ["thumb", "index", "middle", "ring", "pinky"]:
         for k in range(3):
             RP[f"{f}_0{k + 1}_{s}"] = f"{side}Hand{f.capitalize()}{k + 1}"
-MAP.update({k: v for k, v in RP.items() if v in ref.data.bones})
+for b in rb.data.bones:  # animated Renderpeople files prefix every bone (rp_<name>_hip)
+    for k, v in RP.items():
+        if (b.name == k or b.name.endswith("_" + k)) and v in ref.data.bones:
+            MAP[b.name] = v
 for b in rb.data.bones:  # a Mixamo-named rig: same names map straight across
     n = re.sub(r"^mixamorigd*:", "", b.name)
     if n in ref.data.bones and b.name not in MAP:
