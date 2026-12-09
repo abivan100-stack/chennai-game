@@ -501,8 +501,9 @@ export class Police {
     const d = Math.hypot(dx, dz);
     r.dist = d;
     // Run over by the player's vehicle?
-    this.world.contactPairsWith(o.collider, (other) => {
-      if (other === ctx.vehicle && o.down <= 0 && ctx.playerSpeed > 2) {
+    // Only when you're driving and moving: else no callback (and no closure) at all.
+    if (ctx.vehicle && o.down <= 0 && ctx.playerSpeed > 2) this.world.contactPairsWith(o.collider, (other) => {
+      if (other === ctx.vehicle && o.down <= 0) {
         o.down = 4;
         o.anim.play('fall', { once: true, fade: 0.08 });
         r.runOver = true;

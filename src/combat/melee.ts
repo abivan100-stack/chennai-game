@@ -95,10 +95,10 @@ export class Melee {
     this.player.idleClip = this.stickOut ? 'idle_stick' : 'idle';
   }
 
-  /** Start an attack, turning towards the nearest target. Mid-move: queue it for after the blow. */
   /** Called once per move actually thrown (not for clicks that are refused or only queued). */
   onMove: (() => void) | null = null;
 
+  /** Start an attack, turning towards the nearest target. Mid-move: queue it for after the blow. */
   attack(targets: () => Target[], move: Spec = this.stickOut ? 'swing' : 'punch') {
     if (this.pending) {
       // Buffered: starts as soon as this move ends. Punch, punch = jab then hook (then jab again).

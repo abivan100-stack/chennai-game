@@ -118,6 +118,7 @@ const INTRO_QUIET_RADIUS = 20;
 /** The last ride: how battered the auto is after the lorry (condition %), and the save flags. */
 const LAST_RIDE_DENTED = 30;
 const LAST_RIDE_CRASHED = 'lastride_crash';
+const LAST_RIDE_DIR = 'lastride_dir:'; // + the auto's heading at the crash (radians), so a reload lays the body where it fell
 const LAST_RIDE_HINTED = 'lastride_hint';
 /** The day after: the news, the missed calls, the arrest (cutscene/arrest.ts); save flags. */
 const ARREST_NEWS = 'arrest_news';
@@ -189,6 +190,7 @@ const STORY_RIDE_LINES = {
   passed: 'Story ride done: {title}! Phone > Story-la paarunga.',
   failed: "{title} didn't go well. It'll come up again later on the phone.",
 };
+const AI_HONK_VOL = 0.35; // traffic honking at you: about the old beeps' loudness, below your own horn
 const NAP_MIN_AWAKE = 6; // game hours awake before a daytime nap is allowed
 const HOME_LINES = {
   cantAfford: 'Sir, ₹{price} venum. Konjam saerthu vachittu vaanga!',
@@ -448,7 +450,7 @@ async function main() {
   const finedAt = new Set<number>(); // junctions already fined for (until you leave them)
   const soundKind = (k: Vehicle['kind']) =>
     k === 'bus' ? 'bus' : k === 'lorry' || k === 'tempo' || k === 'tanker' ? 'truck' : k === 'bike' ? 'bike' : k === 'scooter' || k === 'delivery' ? 'scooter' : k === 'auto' || k === 'shareauto' ? 'auto' : 'car';
-  traffic.onHonk = (k) => sound.horn(soundKind(k));
+  traffic.onHonk = (k) => sound.horn(soundKind(k), AI_HONK_VOL);
   const meal = new Meal(player, scene);
   meal.onBite = () => sound.eat();
   meal.onDone = (finished) => {
@@ -1241,8 +1243,8 @@ async function main() {
       const now = istTime(dayNight.timeMs).hours;
       dayNight.timeMs += (((hours - now) % 24) + 24) % 24 * 3600_000;
     },
-    crashed: () => {
-      if (!storyDone.includes(LAST_RIDE_CRASHED)) storyDone.push(LAST_RIDE_CRASHED);
+    crashed: (dir) => {
+      if (!storyDone.includes(LAST_RIDE_CRASHED)) storyDone.push(LAST_RIDE_CRASHED, `${LAST_RIDE_DIR}${dir.toFixed(3)}`);
       saveNow();
     },
     finished: () => {
@@ -1251,7 +1253,10 @@ async function main() {
     },
   });
   // Saved between the crash and the burial: the body is still in the back of the auto.
-  if (storyDone.includes(LAST_RIDE_CRASHED) && !storyDone.includes(LAST_RIDE.id)) lastRide.resume();
+  if (storyDone.includes(LAST_RIDE_CRASHED) && !storyDone.includes(LAST_RIDE.id)) {
+    const dirFlag = storyDone.find((f) => f.startsWith(LAST_RIDE_DIR));
+    lastRide.resume(dirFlag ? Number(dirFlag.slice(LAST_RIDE_DIR.length)) : null);
+  }
   let lastRideHinted = storyDone.includes(LAST_RIDE_HINTED);
   // Dev: ?scene=lastride jumps straight to the last ride's crash (after the first click, for sound).
   // The day after the burial: the police come for him (cutscene/arrest.ts).

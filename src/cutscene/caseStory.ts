@@ -477,7 +477,9 @@ export class CaseStory {
     this.busy = true;
     const kaala = new Actor(scene, this.c.npcs.get('sfStriped')!, { name: KAALA, seed: 'kaala-inmate', height: 1.8 });
     const selvam = pr.selvam;
-    const me = player.position.clone().setY(0);
+    // Staged at the mark (it can also start near Selvam): Kaala walks in from the open yard, never out of a wall.
+    const me = P(PRISON_SPOTS.bullyMark.x, 0, PRISON_SPOTS.bullyMark.z);
+    player.placeAt(me, Math.PI); // facing the yard (-z); the scene opens on a cut
     const toYard = new THREE.Vector3(0, 0, -1);
     const K0 = me.clone().addScaledVector(toYard, 6).add(new THREE.Vector3(2, 0, 0));
     const KM = me.clone().addScaledVector(toYard, 1.0);

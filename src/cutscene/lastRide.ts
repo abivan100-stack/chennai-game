@@ -23,7 +23,7 @@ import type { CutScene, Director, Line, Point, Shot } from './director';
  * cutscene) -> dig (gameplay) -> ending (cutscene) -> done.
  */
 
-const RESUME_HEADING = new THREE.Vector3(-1, 0, 0);
+const RESUME_HEADING = new THREE.Vector3(-1, 0, 0); // saves from before the heading was stored: the designed westward approach
 /** Where the passenger lies after the crash: on the cross road beside the junction J, for an auto heading f. */
 function victimSpot(J: THREE.Vector3, f: THREE.Vector3) {
   const r = new THREE.Vector3(f.z, 0, -f.x); // the auto's right
@@ -105,8 +105,8 @@ export interface LastRideContext {
   damageAuto: () => void;
   /** Jump the game clock forward to the next time it is `hours` o'clock. */
   skipTo: (hours: number) => void;
-  /** The crash is past (for the save): the body is in the auto. */
-  crashed: () => void;
+  /** The crash is past (for the save): the body is in the auto. dir = the auto's heading into the junction (saved, for resume). */
+  crashed: (dir: number) => void;
   /** All done: the kadan is settled. */
   finished: () => void;
 }
@@ -125,6 +125,8 @@ export class LastRide {
   readonly grave: THREE.Vector3;
   private readonly junction: THREE.Vector3;
   private readonly fwd = new THREE.Vector3();
+  /** The way the auto was heading into the junction (where the body lies depends on it). */
+  private readonly crashDir = new THREE.Vector3();
   /** Where the dirt track meets the road. */
   private readonly trackEnd: THREE.Vector3;
   private readonly bodyBeside: THREE.Vector3;
@@ -201,12 +203,12 @@ export class LastRide {
   }
 
   /** After a reload mid-way: he lies where he fell, at the edge of the junction. */
-  resume() {
+  /** dir: the saved heading into the junction (older saves: none, the designed westward approach). */
+  resume(dir: number | null = null) {
     this.c.hushTraffic({ x: this.junction.x, z: this.junction.z, r: TRAFFIC_QUIET });
     this.victim = this.makeVictim(this.c.passenger() ?? 'sfStriped');
-    // The crash heading isn't saved: use the designed approach (west along Perungudi Main Road, as debugCrash),
-    // so he lies on the cross road like in the scene, never inside a building.
-    this.lieDown(this.victim, victimSpot(this.junction, RESUME_HEADING), 0.4);
+    const f = dir === null ? RESUME_HEADING : new THREE.Vector3(Math.sin(dir), 0, Math.cos(dir));
+    this.lieDown(this.victim, victimSpot(this.junction, f), 0.4); // where the crash scene left him
     this.stage = 'body';
   }
 
@@ -232,6 +234,7 @@ export class LastRide {
   // ------------------------------------------------------------------------------------------
 
   private crash(J: THREE.Vector3, f: THREE.Vector3, v: number, T: number) {
+    this.crashDir.copy(f);
     const { scene, director, auto, sound, player, ride } = this.c;
     this.stage = 'crash';
     this.blockAt = { x: J.x, z: J.z };
@@ -379,7 +382,7 @@ export class LastRide {
         this.blockAt = null;
         this.c.cam.yaw = player.mesh.rotation.y + Math.PI;
         this.stage = 'body';
-        this.c.crashed();
+        this.c.crashed(Math.atan2(this.crashDir.x, this.crashDir.z));
       },
     });
   }
