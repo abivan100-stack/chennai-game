@@ -326,25 +326,28 @@ async function finish(doc, name, srcBytes, before, limit) {
   await finish(doc, 'hero', statSync(src).size, before, HERO_MAX_TRIS);
   }
 
-  // Advocate Lakshmi (story character): "Sareewoman" by dk8026854 (Sketchfab, CC-BY; CREDITS.md), a photo-scanned
-  // woman in a silk saree on a Mixamo rig: fitted onto the hero skeleton like the crowd, one mesh + one texture,
-  // simplified gently (the face is what the close-ups see). Plays the hero's clips.
+  // Advocate Lakshmi (story character): made in-house with MPFB2 (MakeHuman, CC0) by
+  // scripts/blender/make_lakshmi_mpfb.py, fitted onto the hero skeleton like the hero's own MPFB body (same
+  // upright spine / flat feet settings). Plays the hero's clips.
   if (want('npc-lakshmi')) {
-    const base = `${SRC}/sketchfab/sareewoman`;
-    const src = `${base}/source/${readdirSync(`${base}/source`).find((f) => f.toLowerCase().endsWith('.fbx'))}`;
+    const base = `${SRC}/mpfb/lakshmi`;
+    const src = `${base}/lakshmi.fbx`;
     const tmp = `${TMP}/npc-lakshmi.glb`;
-    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${base}/textures`, tmp, '--drop', 'teeth|cornea', '--any-tex'], {
+    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${base}/textures`, tmp, '--drop', HERO.body.drop, '--normals', '--no-aim', HERO.body.noAim, '--half-aim', HERO.body.halfAim], {
       stdio: ['ignore', 'ignore', 'inherit'],
     });
     const doc = await io.read(tmp);
     const before = stats(doc);
     doc.createExtension(KHRMaterialsSpecular).dispose();
-    for (const m of doc.getRoot().listMaterials()) m.setMetallicFactor(0).setRoughnessFactor(0.75).setAlphaMode('OPAQUE');
+    for (const m of doc.getRoot().listMaterials()) {
+      m.setMetallicFactor(0).setRoughnessFactor(/^(head|body)$/.test(m.getName()) ? HERO_SKIN_ROUGHNESS : /eyes/.test(m.getName()) ? 0.15 : 0.9); // one finish for face + neck: no seam at the jaw
+      if (m.getAlphaMode() !== 'OPAQUE') m.setAlphaMode('MASK').setAlphaCutoff(0.5);
+    }
     mergeSkinnedMeshes(doc);
     await doc.transform(
       weld(),
-      simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, LAKSHMI_TRIS / before.tris), error: 0.002 }), // a scan: keep the face's shape
-      textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [2048, 2048] }),
+      simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, LAKSHMI_TRIS / before.tris), error: 0.01 }),
+      textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [TEXTURE_SIZE, TEXTURE_SIZE] }),
     );
     await finish(doc, 'npc-lakshmi', statSync(src).size, before, LAKSHMI_TRIS * 1.15);
   }
