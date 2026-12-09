@@ -34,3 +34,6 @@ assets-source/
 # Cloudflare / Vite caches
 .wrangler/
 .vite/
+
+# Local agent scratch (tickets live in GitHub issues)
+.scratch/
