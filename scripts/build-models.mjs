@@ -327,11 +327,11 @@ async function finish(doc, name, srcBytes, before, limit) {
   await finish(doc, 'hero', statSync(src).size, before, HERO_MAX_TRIS);
   }
 
-  // Advocate Lakshmi (story character): Renderpeople "Carla Rigged 001" (Sketchfab, CC-BY; a scanned
-  // business woman, one material), fitted onto the hero skeleton: plays the hero's clips, one draw call.
+  // Advocate Lakshmi (story character): Renderpeople "Sophia Animated 003" (Sketchfab, CC-BY; a scanned
+  // woman, one material), fitted onto the hero skeleton: plays the hero's clips, one draw call.
   if (want('npc-lakshmi')) {
-    const base = `${SRC}/sketchfab/carla`;
-    const src = `${base}/source/rp_carla_rigged_001_yup_a.fbx`;
+    const base = `${SRC}/sketchfab/sophia`;
+    const src = `${base}/source/rp_sophia_animated_003_idling.fbx`;
     const tmp = `${TMP}/npc-lakshmi.glb`;
     execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${base}/textures`, tmp, '--any-tex'], {
       stdio: ['ignore', 'ignore', 'inherit'],

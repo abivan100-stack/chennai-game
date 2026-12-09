@@ -53,7 +53,7 @@ export const NPC_MODELS = {
   sfWoman2: { file: 'npc-sf-modern-indian-woman-2.glb', rig: 'mixamo' }, // bright top, printed trousers
   sfOffice: { file: 'npc-sf-indian-office-woman.glb', rig: 'mixamo' }, // denim dress
   sfHoodie: { file: 'npc-sf-indian-teenager-woman-in-hoodie.glb', rig: 'mixamo' }, // printed hoodie
-  // Advocate Lakshmi (story): Renderpeople "Carla" (CC-BY scan), fitted onto the hero skeleton.
+  // Advocate Lakshmi (story): Renderpeople "Sophia" (CC-BY scan), fitted onto the hero skeleton.
   lakshmi: { file: 'npc-lakshmi.glb', rig: 'mixamo' },
 } as const;
 /** NPCs who are women (the rest are men). */
