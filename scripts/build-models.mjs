@@ -19,7 +19,12 @@ const HERO_MAX_TRIS = 22000; // the head is kept at full detail (make_hero_mpfb.
 const HERO_SKIN_ROUGHNESS = 0.55;
 const HERO_FACE_ROUGHNESS = 0.72; // the stubble face: a 0.55 sheen put a bright streak down the moustache
 const NPC_MAX_TRIS = 8000;
-const LAKSHMI_TRIS = 16000; // a main character seen in close-ups: near the hero's budget
+const LAKSHMI_TRIS = 20000; // a main character seen in close-ups: near the hero's budget
+// Per-part triangle budgets (material names from prep_tara.py) and atlas slots (px in a 2048 atlas).
+const LAKSHMI_PARTS = [[/^head$/, 6000], [/^hair$/, 5000], [/^top$/, 3000], [/^pants$/, 2000], [/^arms$/, 1300], [/^legs$/, 1300],
+  [/^torso$/, 500], [/^eyes$/, 600], [/^sclera$/, 400], [/^scalp$/, 400], [/^brows$/, 4000], [/^lashes$/, 500]];
+const LAKSHMI_ATLAS = [[/^head$/, 1024], [/^hair$/, 512], [/^top$/, 512], [/^pants$/, 256], [/^arms$/, 256], [/^legs$/, 256],
+  [/^torso$/, 128], [/^eyes$/, 128], [/^sclera$/, 16], [/^scalp$/, 128], [/^brows$/, 128], [/^lashes$/, 64]];
 const TEXTURE_SIZE = 2048; // hero: the one character always close to the camera
 /** ONLY=regex: build just the outputs whose name matches (e.g. ONLY=^npc-mx to redo the Mixamo NPCs). */
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
@@ -161,17 +166,18 @@ function mergeSkinnedMeshes(doc) {
 const ATLAS_SLOTS = [[/head/i, 512], [/hair/i, 512], [/top|shirt|dress|hoodie/i, 512], [/eye/i, 64], [/shoe/i, 128]];
 /** Triangle budget per part (by material name) for an NPC: the face keeps its shape, the rest gives way. */
 const PART_TRIS = [[/head/i, 2600], [/hair/i, 1400], [/top|shirt|dress|hoodie/i, 1000], [/bottom|pant|skirt/i, 800], [/body/i, 600], [/shoe/i, 300], [/eye/i, 60]];
-function simplifyParts(doc) {
+function simplifyParts(doc, parts = PART_TRIS, error = 0.05) {
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const prim of mesh.listPrimitives()) {
       const name = prim.getMaterial()?.getName() ?? '';
-      const target = (PART_TRIS.find(([re]) => re.test(name)) ?? [null, 500])[1];
+      const target = (parts.find(([re]) => re.test(name)) ?? [null, 500])[1];
       const tris = (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION').getCount()) / 3;
-      if (tris > target) simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio: target / tris, error: 0.05 });
+      if (tris > target) simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio: target / tris, error });
+      if (process.env.PARTS_LOG) console.log(`[parts] ${name}: ${tris} -> ${(prim.getIndices()?.getCount() ?? 0) / 3} (budget ${target})`);
     }
   }
 }
-async function atlasMaterials(doc, SIZE = 1024) {
+async function atlasMaterials(doc, SIZE = 1024, slots = ATLAS_SLOTS) {
   const mats = doc.getRoot().listMaterials().filter((m) => m.getBaseColorTexture());
   const free = [{ x: 0, y: 0, s: SIZE }];
   const take = (want) => {
@@ -186,7 +192,7 @@ async function atlasMaterials(doc, SIZE = 1024) {
     }
     return slot;
   };
-  const want = (m) => (ATLAS_SLOTS.find(([re]) => re.test(m.getName())) ?? [null, 256])[1];
+  const want = (m) => (slots.find(([re]) => re.test(m.getName())) ?? [null, 256])[1];
   const placed = new Map();
   for (const m of [...mats].sort((a, b) => want(b) - want(a))) placed.set(m, take(want(m)));
   const comps = [];
@@ -326,29 +332,28 @@ async function finish(doc, name, srcBytes, before, limit) {
   await finish(doc, 'hero', statSync(src).size, before, HERO_MAX_TRIS);
   }
 
-  // Advocate Lakshmi (story character): made in-house with MPFB2 (MakeHuman, CC0) by
-  // scripts/blender/make_lakshmi_mpfb.py, fitted onto the hero skeleton like the hero's own MPFB body (same
-  // upright spine / flat feet settings). Plays the hero's clips.
+  // Advocate Lakshmi (story character): "tara" (Sketchfab, freenomad; a Daz Genesis 8 Female, see CREDITS.md),
+  // prepared by scripts/blender/prep_tara.py (bones renamed to Mixamo, clothes / hair skinned from the body,
+  // hidden skin removed, materials merged per part), fitted onto the hero skeleton, each part cut to its own
+  // budget, everything packed into one 2048 atlas: one draw call. Plays the hero's clips.
   if (want('npc-lakshmi')) {
-    const base = `${SRC}/mpfb/lakshmi`;
-    const src = `${base}/lakshmi.fbx`;
+    const base = `${SRC}/sketchfab/tara`;
+    const src = `${base}/source/tara-new.fbx`;
+    const prep = `${base}/prep`;
+    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/prep_tara.py', '--', src, `${base}/textures`, prep], { stdio: ['ignore', 'ignore', 'inherit'] });
     const tmp = `${TMP}/npc-lakshmi.glb`;
-    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, src, `${process.cwd()}/${base}/textures`, tmp, '--drop', HERO.body.drop, '--normals', '--no-aim', HERO.body.noAim, '--half-aim', HERO.body.halfAim], {
+    execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/blender/fit_to_hero_rig.py', '--', `${SRC}/${HERO.src}`, `${prep}/lakshmi.fbx`, `${process.cwd()}/${prep}/textures`, tmp, '--any-tex'], {
       stdio: ['ignore', 'ignore', 'inherit'],
     });
     const doc = await io.read(tmp);
     const before = stats(doc);
     doc.createExtension(KHRMaterialsSpecular).dispose();
-    for (const m of doc.getRoot().listMaterials()) {
-      m.setMetallicFactor(0).setRoughnessFactor(/^(head|body)$/.test(m.getName()) ? HERO_SKIN_ROUGHNESS : /eyes/.test(m.getName()) ? 0.15 : 0.9); // one finish for face + neck: no seam at the jaw
-      if (m.getAlphaMode() !== 'OPAQUE') m.setAlphaMode('MASK').setAlphaCutoff(0.5);
-    }
+    await doc.transform(weld());
+    simplifyParts(doc, LAKSHMI_PARTS, 0.02);
+    await atlasMaterials(doc, 2048, LAKSHMI_ATLAS);
+    for (const m of doc.getRoot().listMaterials()) m.setMetallicFactor(0).setRoughnessFactor(0.7);
     mergeSkinnedMeshes(doc);
-    await doc.transform(
-      weld(),
-      simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, LAKSHMI_TRIS / before.tris), error: 0.01 }),
-      textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [TEXTURE_SIZE, TEXTURE_SIZE] }),
-    );
+    await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [2048, 2048] }));
     await finish(doc, 'npc-lakshmi', statSync(src).size, before, LAKSHMI_TRIS * 1.15);
   }
 
